@@ -42,8 +42,16 @@ class _Closed(_Hooks, QWidget, metaclass=PyQtWidgetMeta):
         return 1
 
 
+class _ClosedChild(_Closed):
+    pass
+
+
 def test_qt_metaclass_delivers_class_keywords_and_refuses_open_hooks(qapp):
     assert _Shown.shows == (int,)
     with pytest.raises(TypeError, match="leaves hook abstract"):
         _Open()
-    assert _Closed().hook() == 1
+    closed = _Closed()
+    assert closed.hook() == 1
+    assert issubclass(_ClosedChild, _Closed)
+    assert isinstance(closed, _Closed)
+    assert isinstance(_ClosedChild(), _Closed)
