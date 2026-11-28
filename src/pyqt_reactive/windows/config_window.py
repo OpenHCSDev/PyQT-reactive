@@ -578,6 +578,7 @@ class ConfigWindow(ScrollableFormMixin, CancelSaveWindow):
                 help_target=config_type,
                 color_scheme=self.theme.scheme,
                 scope_accent_color=self._scope_accent_color,
+                parent=self,
             ),
             text="Help",
         )

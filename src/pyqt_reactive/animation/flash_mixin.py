@@ -1390,6 +1390,8 @@ class WindowFlashOverlay(QWidget):
                             return cls._overlays[window_id]
                         else:
                             logger.warning("[FLASH] OpenGL 3.3+ not available, falling back to QPainter")
+                    except ImportError as e:
+                        logger.warning(f"[FLASH] OpenGL overlay unavailable: {e}, falling back to QPainter")
                     except Exception as e:
                         logger.warning(f"[FLASH] OpenGL overlay creation failed: {e}, falling back to QPainter")
 
