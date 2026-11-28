@@ -19,11 +19,14 @@ from .flash_mixin import (
     active_visual_frame_work_count,
 )
 
-# Optional OpenGL support
-try:
-    from .flash_overlay_opengl import FlashOverlayOpenGL
-except ImportError:
-    FlashOverlayOpenGL = None
+def __getattr__(name: str):
+    if name == "FlashOverlayOpenGL":
+        try:
+            from .flash_overlay_opengl import FlashOverlayOpenGL
+        except ImportError:
+            return None
+        return FlashOverlayOpenGL
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "FlashConfig",
