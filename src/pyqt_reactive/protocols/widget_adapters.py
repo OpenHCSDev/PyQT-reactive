@@ -14,7 +14,7 @@ All adapters implement consistent interface via ABCs:
 Mirrors MemoryTypeConverter pattern - adapters normalize inconsistent APIs.
 """
 
-from abc import ABCMeta
+from abc import ABCMeta, _abc_init
 from collections.abc import Callable
 from enum import Enum
 from typing import Any
@@ -55,6 +55,9 @@ try:
             # parents' __init_subclass__ ran with none; run it with the keywords
             # (DeclaredViews' shows=, for one) once the class exists.
             cls = super().__new__(mcs, name, bases, namespace)
+            # Shiboken's type constructor does not chain to ABCMeta.__new__, so
+            # initialize _abc_impl here or isinstance/issubclass raise AttributeError.
+            _abc_init(cls)
             if kwargs:
                 super(cls, cls).__init_subclass__(**kwargs)
             return cls
