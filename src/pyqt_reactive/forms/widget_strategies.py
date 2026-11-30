@@ -578,7 +578,7 @@ class CheckboxGroupWidgetFactory:
     ) -> CheckboxGroupAdapter:
         return self.create_from_items(
             param_name,
-            ((choice, choices.label(choice)) for choice in choices.choices()),
+            ((choice, label) for label, choice in choices.labelled_choices()),
             current_value,
         )
 
@@ -1026,8 +1026,8 @@ def create_choice_combobox(
     widget = NoScrollComboBox()
     if accepts_none:
         widget.addItem("Default", None)
-    for choice in choices.choices():
-        widget.addItem(choices.label(choice), choice)
+    for label, choice in choices.labelled_choices():
+        widget.addItem(label, choice)
     if current_value is not None:
         _select_combobox_data(widget, current_value)
     return widget

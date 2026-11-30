@@ -80,3 +80,32 @@ def test_scalar_class_choice_placeholder_shows_declared_label(qapp):
 
     assert widget.currentIndex() == -1
     assert widget._placeholder == "beta"
+
+
+class _WalkingChoices(AnnotationChoices):
+    """A choice set whose whole enumeration costs one walk, like a provider-driven model
+    catalog: a form labels it from that one enumeration, never row by row."""
+
+    walks = 0
+
+    def choices(self) -> tuple[object, ...]:
+        return tuple(choice for _, choice in self.labelled_choices())
+
+    def labelled_choices(self) -> tuple[tuple[str, object], ...]:
+        type(self).walks += 1
+        return (("alpha", _Alpha), ("beta", _Beta))
+
+    def label(self, choice: object) -> str:
+        return dict((value, text) for text, value in self.labelled_choices())[choice]
+
+
+@pytest.mark.parametrize("annotation, value", [
+    (Annotated[type[_Kind] | None, _WalkingChoices()], _Beta),
+    (Annotated[list[type[_Kind]], _WalkingChoices()], [_Alpha]),
+])
+def test_a_choice_field_is_labelled_from_one_enumeration(qapp, annotation, value):
+    from pyqt_reactive.forms.widget_strategies import create_pyqt6_widget
+
+    _WalkingChoices.walks = 0
+    create_pyqt6_widget("kind", annotation, value, "kind")
+    assert _WalkingChoices.walks == 1
