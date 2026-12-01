@@ -905,10 +905,19 @@ class PySide6WidgetCreationAuthority:
 
         return MAGICGUI_WIDGET_FACTORY.create(resolved)
 
+    def _registered(self, annotation: object) -> bool:
+        """Whether an editor is registered for exactly this annotation. An ``Annotated``
+        whose metadata cannot be hashed (an advertised setting's own model, say) cannot be a
+        registered key, so it is unwrapped like any other annotation."""
+        try:
+            return annotation in self.direct_factories
+        except TypeError:
+            return False
+
     def _resolve_request(self, request: WidgetCreationRequest) -> ResolvedWidgetRequest:
         resolved_type = request.param_type
         accepts_none = False
-        while resolved_type not in self.direct_factories:
+        while not self._registered(resolved_type):
             owned_type = resolve_annotated(resolved_type)
             if owned_type != resolved_type:
                 resolved_type = owned_type
