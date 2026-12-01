@@ -214,8 +214,14 @@ class BaseManagedWindow(QDialog, ScopedBorderMixin):
         )
         super().show()
         self._schedule_managed_window_visual_refresh()
-        QTimer.singleShot(0, lambda: WindowManager.position_window_near_cursor(self))
+        QTimer.singleShot(0, self.position_on_show)
         logger.debug("[SINGLETON] Registered and showed new window for %s", scope_key)
+
+    def position_on_show(self) -> None:
+        """Where a newly shown window goes, once Qt has shown it: near the cursor, clear of
+        the other floating windows. A host that places its windows itself (a phone app
+        filling its window, a dialog centred over its app) answers this instead."""
+        WindowManager.position_window_near_cursor(self)
 
     def _schedule_managed_window_visual_refresh(self) -> None:
         """Refresh window-level visual infrastructure once Qt has shown the window."""
