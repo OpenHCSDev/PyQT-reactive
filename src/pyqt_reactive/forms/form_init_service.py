@@ -92,7 +92,6 @@ class ConfigBuildResult:
     config: ParameterFormConfig
     form_structure: 'FormStructure'
     global_config_type: Type
-    placeholder_prefix: str
 
 
 @dataclass
@@ -107,10 +106,6 @@ class DerivationContext:
         if isinstance(self.context_obj, ParameterFormConfig) and self.context_obj.global_config_type is not None:
             return self.context_obj.global_config_type
         return get_base_config_type()
-
-    @property
-    def placeholder_prefix(self) -> str:
-        return "Pipeline default"
 
     @property
     def is_lazy_dataclass(self) -> bool:
@@ -555,7 +550,12 @@ def _auto_generate_builders():
             framework=CONSTANTS.PYQT6_FRAMEWORK,
             color_scheme=color_scheme or PySide6ColorScheme(),
             function_target=function_target,
-            use_scroll_area=use_scroll_area
+            use_scroll_area=use_scroll_area,
+            placeholder_wording=(
+                form_manager_config.placeholder_wording
+                if form_manager_config
+                else ParameterFormConfig.placeholder_wording
+            ),
         )
 
         ctx = DerivationContext(context_obj, extracted, color_scheme)
@@ -572,7 +572,7 @@ def _auto_generate_builders():
         )
         form_structure = service.analyze_parameters(analysis_input)
 
-        return ConfigBuildResult(config, form_structure, ctx.global_config_type, ctx.placeholder_prefix)
+        return ConfigBuildResult(config, form_structure, ctx.global_config_type)
 
     def _create_services():
         services = {}

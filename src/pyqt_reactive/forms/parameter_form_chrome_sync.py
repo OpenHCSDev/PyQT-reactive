@@ -91,6 +91,16 @@ class ParameterFormChromeSync:
                 widget.setVisible(widget._has_provenance())
                 break
 
+    def refresh_source_line(self, param_name: str) -> None:
+        """Name under a field's label where its value comes from, as the form's wording
+        words it: after an edit here, and after an ancestor's edit moves what it inherits."""
+        manager = self.manager
+        if param_name in manager.labels:
+            path = manager._object_state_path_for_field(param_name).value
+            manager.labels[param_name].set_source(
+                manager.config.placeholder_wording.source(manager.state, path)
+            )
+
     def update_label_styling(
         self,
         param_name: str,
@@ -115,6 +125,7 @@ class ParameterFormChromeSync:
                 label = manager.labels[param_name]
                 label.set_underline(should_underline)
                 label.set_dirty_indicator(is_dirty)
+                self.refresh_source_line(param_name)
 
             widget = manager.widgets.get(param_name)
             if isinstance(widget, GroupBoxWithHelp):

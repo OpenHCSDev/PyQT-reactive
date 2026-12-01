@@ -250,6 +250,7 @@ def test_placeholder_refresh_preserves_concrete_checkbox_group_default(qapp):
     from enum import Enum
     from types import MethodType, SimpleNamespace
 
+    from formbridge.forms.placeholder_wording import PrefixWording
     from pyqt_reactive.forms.parameter_form_manager import ParameterFormManager
     from pyqt_reactive.forms.widget_strategies import create_pyqt6_widget
     from pyqt_reactive.services.parameter_ops_service import ParameterOpsService
@@ -270,7 +271,8 @@ def test_placeholder_refresh_preserves_concrete_checkbox_group_default(qapp):
         object_instance=object(),
         widgets={"variable_components": widget},
         parameters={"variable_components": [Component.SITE]},
-        config=SimpleNamespace(placeholder_prefix="Default"),
+        config=SimpleNamespace(placeholder_wording=PrefixWording("Default")),
+        chrome_sync=SimpleNamespace(refresh_source_line=lambda param_name: None),
         state=SimpleNamespace(
             parameters={
                 "processing_config.variable_components": [Component.SITE],
