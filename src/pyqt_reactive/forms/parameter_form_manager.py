@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 from pyqt_reactive.animation import FlashMixin
 from pyqt_reactive.core.deferred_callback import DeferredCallback
 
+from formbridge.forms.placeholder_wording import DEFAULT_WORDING, PlaceholderWording
 from formbridge.flash_trace import flash_trace
 
 
@@ -89,6 +90,7 @@ class FormManagerConfig:
     read_only: bool = False
     scope_id: Optional[str] = None
     color_scheme: Optional[ColorScheme] = None
+    placeholder_wording: PlaceholderWording = DEFAULT_WORDING  # How an unset field words its inherited value
     # Windows that manage scrolling must set this explicitly.
     use_scroll_area: bool = False
     state: Optional["ObjectState"] = None  # ObjectState instance - if provided, PFM delegates to it
@@ -207,7 +209,6 @@ class ParameterFormManager(
 
     # Class constants for UI preferences (moved from constructor parameters)
     DEFAULT_USE_SCROLL_AREA = False
-    DEFAULT_PLACEHOLDER_PREFIX = "Default"
     DEFAULT_COLOR_SCHEME = None
 
     # Performance optimization: Skip expensive operations for nested configs
@@ -740,6 +741,7 @@ class ParameterFormManager(
             scope_id=self._visual_scope_id,
             scope_accent_color=self._scope_accent_color,  # Inherit scope accent color
             scope_step_index=self._scope_step_index,  # Preserve step index for scope styling
+            placeholder_wording=self.config.placeholder_wording,
             function_target=unwrapped_type,
             before_mutation=self.before_mutation,
         )

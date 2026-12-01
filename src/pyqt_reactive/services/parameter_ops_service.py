@@ -312,3 +312,4 @@ class ParameterOpsService:
                         )
                 elif PySide6WidgetEnhancer.has_placeholder_state(widget):
                     PySide6WidgetEnhancer._clear_placeholder_state(widget)
+                manager.chrome_sync.refresh_source_line(param_name)

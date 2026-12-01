@@ -53,11 +53,12 @@ class NoScrollDoubleSpinBox(IgnoreWheelEventMixin, DoubleSpinBoxAdapter):
     Inherits from DoubleSpinBoxAdapter which already implements ValueGettable/ValueSettable ABCs.
     """
 
-class NoScrollComboBox(IgnoreWheelEventMixin, ComboBoxAdapter):
+class NoScrollComboBox(IgnoreWheelEventMixin, ResolvedValuePreviewSettable, ComboBoxAdapter):
     """ComboBox that ignores wheel events to prevent accidental value changes.
 
     Inherits from ComboBoxAdapter which already implements ValueGettable/ValueSettable ABCs.
-    Supports placeholder text when currentIndex == -1 (for None values).
+    Supports placeholder text when currentIndex == -1 (for None values), and previews an
+    inherited value as the label of the item holding it.
     """
 
     def __init__(self, parent=None, placeholder=""):
@@ -76,21 +77,18 @@ class NoScrollComboBox(IgnoreWheelEventMixin, ComboBoxAdapter):
         self._placeholder_active = (index == -1)
         self.update()
 
-    def get_value(self):
-        """Implement ValueGettable ABC."""
-        if self.currentIndex() < 0:
-            return None
-        return self.itemData(self.currentIndex())
-
-    def set_value(self, value):
-        """Implement ValueSettable ABC."""
-        # Find index of item with matching data
-        for i in range(self.count()):
-            if self.itemData(i) == value:
-                self.setCurrentIndex(i)
-                return
-        # Value not found - clear selection
-        self.setCurrentIndex(-1)
+    def set_resolved_value_preview(self, value) -> None:
+        """Show an inherited value without selecting it: the field keeps no value of its own,
+        and the placeholder is the label of the item holding that value, found by the value
+        itself, however the form's wording spells it."""
+        index = next((i for i in range(self.count()) if self.itemData(i) == value), -1)
+        was_blocked = self.blockSignals(True)
+        try:
+            self.setCurrentIndex(-1)
+        finally:
+            self.blockSignals(was_blocked)
+        self.setPlaceholder(self.itemText(index) if index >= 0 else "" if value is None else str(value))
+        self.mark_placeholder_state()
 
     def get_value(self):
         """Get current value (item data at current index)."""

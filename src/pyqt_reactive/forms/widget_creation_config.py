@@ -555,6 +555,7 @@ class RegularWidgetCreation(WidgetCreationConfig):
         rt.ctx.container.set_label(label)
         rt.ctx.manager.labels[rt.ctx.param_info.name] = label
         label.set_underline(dotted_path in rt.ctx.manager.state.signature_diff_fields)
+        label.set_source(rt.ctx.manager.config.placeholder_wording.source(rt.ctx.manager.state, dotted_path))
 
     def place_widget(self, rt: WidgetCreationRuntime) -> None:
         rt.ctx.container.set_input(rt.main_widget)

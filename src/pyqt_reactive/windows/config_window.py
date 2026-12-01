@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import ClassVar, Generic, TypeVar, cast
 
+from formbridge.forms.placeholder_wording import DEFAULT_WORDING, PlaceholderWording
 from formbridge.forms.layout_constants import CURRENT_LAYOUT
 from formbridge.services.code_editor_form_updater import CodeEditorFormUpdater
 from formbridge.services.window_code_document import (
@@ -205,6 +206,7 @@ class ConfigWindowTabSpec:
     state: ObjectState
     save_participant: ConfigSaveParticipant | None = None
     before_mutation: Callable[[], None] | None = None
+    placeholder_wording: PlaceholderWording = DEFAULT_WORDING
 
     @property
     def label(self) -> str:
@@ -450,6 +452,7 @@ class ConfigWindow(ScrollableFormMixin, CancelSaveWindow):
             color_scheme=self.theme.scheme,
             scope_accent_color=self._scope_accent_color,
             before_mutation=spec.before_mutation,
+            placeholder_wording=spec.placeholder_wording,
         )
         form_config.field_id = ""
         form_manager = ParameterFormManager(state=state, config=form_config)

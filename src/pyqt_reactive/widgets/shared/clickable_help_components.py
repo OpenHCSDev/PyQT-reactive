@@ -762,9 +762,22 @@ class LabelWithHelp(QWidget):
         from PySide6.QtWidgets import QSizePolicy
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
-        layout = QHBoxLayout(self)
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(0)
+        layout = QHBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(5)
+        rows.addLayout(layout)
+
+        # Where the value comes from, under the label; hidden while the form's wording
+        # names no source (`PlaceholderWording.source`).
+        self._source = QLabel(self)
+        self._source.setStyleSheet(
+            f"color: {self.color_scheme.to_hex(self.color_scheme.text_disabled)};"
+        )
+        self._source.hide()
+        rows.addWidget(self._source)
 
         # Main label - ProvenanceLabel for click-to-source support
         self._dirty_label_state = DirtyLabelState(base_text=text)
@@ -791,6 +804,19 @@ class LabelWithHelp(QWidget):
     def set_provenance_info(self, state, dotted_path: str) -> None:
         """Set provenance info (for deferred binding after widget creation)."""
         self._label.set_provenance_info(state, dotted_path)
+
+    @property
+    def source(self) -> str | None:
+        """The line under the label naming where the value comes from, while shown."""
+        return self._source.text() if not self._source.isHidden() else None
+
+    def set_source(self, text: str | None) -> None:
+        """Name where the field's value comes from under the label; None hides the line."""
+        if text is None:
+            self._source.hide()
+            return
+        self._source.setText(text)
+        self._source.show()
 
     def set_underline(self, underline: bool) -> None:
         """Set label underline based on whether value is concrete (not None/placeholder)."""

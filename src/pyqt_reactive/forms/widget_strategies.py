@@ -1074,7 +1074,6 @@ def create_pyqt6_widget(
 
 class PlaceholderConfig:
     """Declarative placeholder configuration."""
-    PLACEHOLDER_PREFIX = "Pipeline default: "
     INTERACTION_HINTS = {
         'checkbox': 'click to set your own value',
         'combobox': 'select to set your own value'
@@ -1673,45 +1672,6 @@ class PySide6WidgetEnhancer:
 
         # For other widgets, fall back to text-based placeholder
         PySide6WidgetEnhancer.apply_placeholder_text(widget, placeholder_text)
-
-    @staticmethod
-    def apply_global_config_placeholder(widget: QWidget, field_name: str, global_config: FormObject) -> None:
-        """
-        Apply placeholder to standalone widget using global config.
-
-        This method allows applying placeholders to widgets that are not part of
-        a dataclass form by directly using the global configuration.
-
-        Args:
-            widget: The widget to apply placeholder to
-            field_name: Name of the field in the global config
-            global_config: Global config instance
-        """
-        try:
-            if not dataclasses.is_dataclass(global_config):
-                return
-
-            if DataclassFieldAccess.has_field(global_config, field_name):
-                field_value = DataclassFieldAccess.raw_value(global_config, field_name)
-
-                # Format the placeholder text appropriately for different types
-                if isinstance(field_value, Enum):
-                    from formbridge.forms.ui_utils import format_enum_placeholder
-                    placeholder_text = format_enum_placeholder(field_value)
-                else:
-                    placeholder_text = f"Pipeline default: {field_value}"
-
-                if isinstance(widget, ResolvedValuePreviewSettable):
-                    PySide6WidgetEnhancer.apply_placeholder_with_value(
-                        widget,
-                        field_value,
-                        placeholder_text,
-                    )
-                else:
-                    PySide6WidgetEnhancer.apply_placeholder_text(widget, placeholder_text)
-        except Exception:
-            # Silently fail if placeholder can't be applied
-            pass
 
     @staticmethod
     def connect_change_signal(widget: QWidget | MagicGuiWidget, param_name: str, callback: WidgetChangeCallback) -> None:

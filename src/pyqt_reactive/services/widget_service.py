@@ -315,12 +315,10 @@ class WidgetService:
         value stays unset, and the source of the shown value is the same state's
         ``get_provenance`` answer for the same path.
         """
-        from objectstate import LazyDefaultPlaceholderService
-
         full_path = manager._object_state_path_for_field(param_name).value
         resolved_value = manager.state.get_resolved_value(full_path)
-        placeholder_text = LazyDefaultPlaceholderService._format_placeholder_text(
-            resolved_value, manager.config.placeholder_prefix
+        placeholder_text = manager.config.placeholder_wording.text(
+            manager.state, full_path, resolved_value
         )
         if not placeholder_text:
             return False
