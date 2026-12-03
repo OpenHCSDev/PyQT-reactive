@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from pyqt_reactive.theming import ColorScheme
+from pyqt_reactive.widgets.no_scroll_spinbox import ChoiceBox
 
 T = TypeVar("T")
 
@@ -58,7 +59,7 @@ class ObjectFormDocumentRenderer:
 
         selector_row = QHBoxLayout()
         selector_label = QLabel(document.selector_label)
-        selector = QComboBox()
+        selector = ChoiceBox.new()
         selector.addItems([entry.name for entry in entries])
         selector_row.addWidget(selector_label)
         selector_row.addWidget(selector, 1)

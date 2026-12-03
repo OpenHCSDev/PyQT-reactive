@@ -56,6 +56,7 @@ from pyqt_reactive.protocols.widget_adapters import CheckboxGroupAdapter
 from pyqt_reactive.qt_types import QtKeySequenceText
 from pyqt_reactive.theming.color_scheme import ColorScheme as PySide6ColorScheme
 from pyqt_reactive.widgets.no_scroll_spinbox import (
+    ChoiceBox,
     NoneAwareCheckBox,
     NoScrollComboBox,
     NoScrollDoubleSpinBox,
@@ -1006,7 +1007,7 @@ def create_enum_widget_unified(
     """Unified enum widget creator with consistent display text."""
     from formbridge.forms.ui_utils import format_enum_display
 
-    widget = NoScrollComboBox()
+    widget = ChoiceBox.new()
 
     if accepts_none:
         widget.addItem("Default", None)
@@ -1032,7 +1033,7 @@ def create_choice_combobox(
 ) -> QComboBox:
     """Combo box over a declared finite choice set, labelled by the declaration."""
 
-    widget = NoScrollComboBox()
+    widget = ChoiceBox.new()
     if accepts_none:
         widget.addItem("Default", None)
     for label, choice in choices.labelled_choices():

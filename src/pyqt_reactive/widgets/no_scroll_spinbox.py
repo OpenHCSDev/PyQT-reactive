@@ -5,7 +5,7 @@ Prevents accidental value changes from mouse wheel events.
 """
 
 from enum import Enum
-from typing import Callable
+from typing import Callable, ClassVar
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QWheelEvent
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QStyle,
     QStyleOptionButton,
     QStyleOptionComboBox,
+    QWidget,
 )
 
 # Import adapters that already implement ValueGettable/ValueSettable
@@ -142,6 +143,30 @@ class NoScrollComboBox(IgnoreWheelEventMixin, ResolvedValuePreviewSettable, Comb
             painter.end()
         else:
             super().paintEvent(event)
+
+
+class ChoiceBox:
+    """The combo box pyqt-reactive builds wherever a form or table offers one of several
+    choices: `NoScrollComboBox`, unless the application declares its own subclass with `use`
+    before it builds a form.
+
+    An application declares one when QComboBox's own list cannot open where it runs: the
+    list opens in a top-level pop-up window, and on Qt for Android every window gets its own
+    EGL surface, whose first paint can abort the app ("Failed to acquire deadlock protector
+    for QAndroidPlatformOpenGLWindow::eglSurface()"). Its subclass opens the list inside the
+    window instead, and every form's choices follow."""
+
+    box: ClassVar[type[NoScrollComboBox]] = NoScrollComboBox
+
+    @classmethod
+    def use(cls, box: type[NoScrollComboBox]) -> None:
+        """Build `box` for every choice from now on."""
+        cls.box = box
+
+    @classmethod
+    def new(cls, parent: QWidget | None = None) -> NoScrollComboBox:
+        """An empty combo box of the declared class."""
+        return cls.box(parent)
 
 
 class CheckboxValueState(Enum):
