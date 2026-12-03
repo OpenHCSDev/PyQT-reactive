@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
-from objectstate import DottedFieldPath
+from objectstate import DottedFieldPath, StructuralFieldPath
 from PySide6.QtWidgets import QScrollArea, QWidget
 
 from pyqt_reactive.services.window_navigation import (
@@ -365,6 +365,10 @@ class ScrollableFormMixin:
                 is_field=False,
                 structural_flash_target=structural_target,
             )
+
+        structural_path = StructuralFieldPath.from_display_path(field_path.value)
+        if structural_path is not None and structural_path.relative_path.segments:
+            return None
 
         child_field_name = inline_field_path.direct_child_name(field_path)
         if child_field_name is None:
