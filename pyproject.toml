@@ -25,7 +25,7 @@ keywords = ["pyside6", "forms", "reactive", "gui", "widgets", "dataclass"]
 
 dependencies = [
     "annotated-types>=0.7.0",
-    "formbridge>=0.2.0",
+    "formbridge>=0.2.2",
     "magicgui>=0.7.0",
     "metaclass-registry>=0.5.0",
     "PySide6-Essentials>=6.12.0",
@@ -33,7 +33,7 @@ dependencies = [
     "psutil>=5.9",
     "Pygments>=2.15",
     "python-introspect>=0.4.0",
-    "ui-theme",
+    "ui-theme>=0.2.0",
     "zmqruntime>=0.6.5",
 ]
 
