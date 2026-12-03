@@ -314,6 +314,8 @@ def resolve_inline_dataclass_structural_target(
                 child_field_name=child_field_name,
                 target=target,
             )
+        if structural_path.relative_path.segments:
+            return None
 
     target = inline_widget.child_subfield_navigation_target(
         child_identity,

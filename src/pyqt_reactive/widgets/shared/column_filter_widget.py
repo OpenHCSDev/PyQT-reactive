@@ -703,7 +703,7 @@ class MultiColumnFilterPanel(QWidget):
 
             # Schedule a deferred update to fix layout after widgets are fully rendered
             from PySide6.QtCore import QTimer
-            QTimer.singleShot(0, self._deferred_size_update)
+            QTimer.singleShot(0, self, self._deferred_size_update)
         else:
             self.splitter.setMinimumHeight(0)
             self.splitter.setFixedHeight(0)

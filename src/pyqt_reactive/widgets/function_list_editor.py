@@ -223,8 +223,10 @@ class FunctionListEditorWidget(DetachableActionBarHost, QWidget):
         if not self.scope_id:
             return
 
+        scope_id = self.scope_id
+
         def _is_relevant_time_travel(dirty_states) -> bool:
-            scope = ScopeKey(self.scope_id)
+            scope = ScopeKey(scope_id)
             for entry in dirty_states or []:
                 if not isinstance(entry, (tuple, list)) or len(entry) < 1:
                     continue
@@ -235,24 +237,35 @@ class FunctionListEditorWidget(DetachableActionBarHost, QWidget):
                     return True
             return False
 
+        import weakref
+
+        editor_ref = weakref.ref(self)
+
         def on_time_travel_complete(dirty_states, triggering_scope):
+            editor = editor_ref()
+            if editor is None:
+                ObjectStateRegistry.remove_time_travel_complete_callback(
+                    on_time_travel_complete
+                )
+                return
+
             # Time-travel restores can update function ObjectStates without marking them dirty.
             # Refresh all panes to keep UI in sync.
             logger.debug(
                 "[FUNC_EDITOR] Time-travel refresh: scope=%s dirty_count=%s",
-                self.scope_id,
+                editor.scope_id,
                 len(dirty_states),
             )
 
-            with self._suppress_pattern_events():
+            with editor._suppress_pattern_events():
                 # If the step's func pattern changed (e.g., reorder + undo/redo), reload
                 # the list so pane ordering matches the restored pattern.
                 if _is_relevant_time_travel(dirty_states):
-                    self._refresh_pattern_from_context_state()
+                    editor._refresh_pattern_from_context_state()
 
                 import shiboken6
 
-                for pane in list(self.function_panes):
+                for pane in list(editor.function_panes):
                     if not shiboken6.isValid(pane):
                         continue
                     fm = pane.form_manager
@@ -260,19 +273,22 @@ class FunctionListEditorWidget(DetachableActionBarHost, QWidget):
                         fm.refresh_widgets_from_state()
 
                 # Re-apply current pattern so kwargs are pushed to panes
-                self.refresh_from_context()
+                editor.refresh_from_context()
 
                 # Restore visible dict-pattern key from metadata only if current
                 # key is no longer valid.
-                self.apply_selected_pattern_key_from_state()
+                editor.apply_selected_pattern_key_from_state()
 
         ObjectStateRegistry.add_time_travel_complete_callback(on_time_travel_complete)
         self._time_travel_callback = on_time_travel_complete
 
         def cleanup_subscription():
-            if self._time_travel_callback:
-                ObjectStateRegistry.remove_time_travel_complete_callback(self._time_travel_callback)
-                self._time_travel_callback = None
+            ObjectStateRegistry.remove_time_travel_complete_callback(
+                on_time_travel_complete
+            )
+            editor = editor_ref()
+            if editor is not None:
+                editor._time_travel_callback = None
 
         self.destroyed.connect(cleanup_subscription)
 
