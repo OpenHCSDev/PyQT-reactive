@@ -58,7 +58,7 @@ from python_introspect import (
 )
 
 from pyqt_reactive.forms.widget_strategies import PlaceholderConfig
-from pyqt_reactive.widgets.no_scroll_spinbox import NoScrollComboBox
+from pyqt_reactive.widgets.no_scroll_spinbox import ChoiceBox
 from pyqt_reactive.widgets.shared.abstract_table_browser import ColumnDef
 from pyqt_reactive.widgets.structural_table import (
     EditableTableSemanticBinding,
@@ -328,7 +328,7 @@ class ChoiceCellEditor(CellEditor):
         return str(cast(Enum, value).value)
 
     def create(self, table, row, column, raw, context) -> None:
-        combo = NoScrollComboBox(table)
+        combo = ChoiceBox.new(table)
         for choice in self.choices:
             text = self.display(choice)
             combo.addItem(text, choice)
