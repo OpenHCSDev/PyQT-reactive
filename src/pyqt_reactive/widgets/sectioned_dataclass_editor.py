@@ -453,7 +453,9 @@ class NoTitleCheckbox(TitleCheckbox):
         checkbox.toggled.connect(lambda checked: on_toggled(bool(checked)))
         title_widget = title_row.wrap_checkbox_widget_for_title(checkbox, groupbox.color_scheme)
         title_row.bind_title_label_to_checkbox(groupbox, checkbox)
-        reset_button = QPushButton("Reset", groupbox)
+        from formbridge.utils.styling_utils import RESET_BUTTON_SYMBOL
+
+        reset_button = QPushButton(RESET_BUTTON_SYMBOL, groupbox)
         reset_button.setToolTip("Reset enabled to default")
         title_row.prepare_title_reset_button(reset_button, groupbox.color_scheme)
         reset_button.clicked.connect(lambda _checked=False: on_reset())

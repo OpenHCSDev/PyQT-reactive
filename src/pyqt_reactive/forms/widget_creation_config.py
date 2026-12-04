@@ -43,15 +43,16 @@ def _create_optimized_reset_button(field_id: str, param_name: str, reset_callbac
     """
     Optimized reset button factory - reuses configuration to save ~0.15ms per button.
 
-    This factory creates reset buttons with consistent styling and configuration,
-    avoiding repeated property setting overhead.
+    Creates a compact inline icon reset button (hidden until the field has an override).
     """
     from PySide6.QtWidgets import QPushButton
+    from formbridge.utils.styling_utils import RESET_BUTTON_SYMBOL, RESET_BUTTON_TOOLTIP
 
-    button = QPushButton("Reset")
+    button = QPushButton(RESET_BUTTON_SYMBOL)
     button.setObjectName(f"{field_id}_reset")
-    button.setMaximumWidth(60)  # Standard reset button width
-    button.setFixedHeight(CURRENT_LAYOUT.button_height)
+    button.setToolTip(RESET_BUTTON_TOOLTIP)
+    button.setFixedSize(CURRENT_LAYOUT.button_height, CURRENT_LAYOUT.button_height)
+    button.setVisible(False)
     button.clicked.connect(reset_callback)
     return button
 
@@ -322,8 +323,7 @@ class EnabledTitleWidgetMoveAuthority:
         """Apply the standard enableable title reset-button styling."""
 
         ResetButtonStyler.apply(reset_button, color_scheme)
-        reset_button.setMaximumWidth(60)
-        reset_button.setFixedHeight(CURRENT_LAYOUT.button_height)
+        reset_button.setFixedSize(CURRENT_LAYOUT.button_height, CURRENT_LAYOUT.button_height)
 
     def register_title_flash_target(
         self,
@@ -555,7 +555,10 @@ class RegularWidgetCreation(WidgetCreationConfig):
         rt.ctx.container.set_label(label)
         rt.ctx.manager.labels[rt.ctx.param_info.name] = label
         label.set_underline(dotted_path in rt.ctx.manager.state.signature_diff_fields)
-        label.set_source(rt.ctx.manager.config.placeholder_wording.source(rt.ctx.manager.state, dotted_path))
+        wording = rt.ctx.manager.config.placeholder_wording
+        label.set_source(wording.source(rt.ctx.manager.state, dotted_path))
+        if (tip := wording.tooltip(rt.ctx.manager.state, dotted_path)) is not None:
+            label.setToolTip(tip)
 
     def place_widget(self, rt: WidgetCreationRuntime) -> None:
         rt.ctx.container.set_input(rt.main_widget)
@@ -569,6 +572,7 @@ class RegularWidgetCreation(WidgetCreationConfig):
         rt.log_widget("reset_button", reset_button)
         rt.ctx.container.set_reset_button(reset_button)
         rt.ctx.manager.reset_buttons[rt.ctx.param_info.name] = reset_button
+        rt.ctx.manager._update_reset_button_styling(rt.ctx.param_info.name)
 
 
 class NestedWidgetCreation(WidgetCreationConfig):
