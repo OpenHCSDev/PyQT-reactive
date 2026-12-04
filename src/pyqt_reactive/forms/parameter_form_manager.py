@@ -106,6 +106,7 @@ class FormManagerConfig:
         None  # Callable/class documentation owner for parameter help
     )
     before_mutation: Optional[Callable[[], None]] = None
+    show_scope_border: bool = True
 
 
 class FormTargetPathAccess:
@@ -334,7 +335,7 @@ class ParameterFormManager(
         # The state scope owns data and notifications; an explicit config scope owns
         # presentation when a top-level window renders that state in another scope.
         visual_scope_id = config.scope_id if config.scope_id is not None else state.scope_id
-        if config.scope_accent_color is None and visual_scope_id is not None:
+        if config.show_scope_border and config.scope_accent_color is None and visual_scope_id is not None:
             try:
                 from pyqt_reactive.services.scope_color_service import ScopeColorService
 
@@ -407,10 +408,11 @@ class ParameterFormManager(
             self._scope_accent_color = config.scope_accent_color  # Store for widget creation
             self._scope_step_index = config.scope_step_index
             self._visual_scope_id = visual_scope_id
+            self._show_scope_border = config.show_scope_border
 
             # Store full scope color scheme for nested GroupBox borders/backgrounds
             self._scope_color_scheme = None
-            if self._visual_scope_id is not None:
+            if config.show_scope_border and self._visual_scope_id is not None:
                 from pyqt_reactive.services.scope_color_service import ScopeColorService
 
                 self._scope_color_scheme = ScopeColorService.instance().get_color_scheme(
@@ -744,6 +746,7 @@ class ParameterFormManager(
             placeholder_wording=self.config.placeholder_wording,
             function_target=unwrapped_type,
             before_mutation=self.before_mutation,
+            show_scope_border=self._show_scope_border,
         )
         nested_manager = ParameterFormManager(
             state=self.state,  # CRITICAL: Share the same ObjectState instance
