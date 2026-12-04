@@ -230,10 +230,10 @@ class FunctionListEditorWidget(DetachableActionBarHost, QWidget):
             for entry in dirty_states or []:
                 if not isinstance(entry, (tuple, list)) or len(entry) < 1:
                     continue
-                scope_id = entry[0]
-                if not isinstance(scope_id, str) or not scope_id:
+                entry_scope_id = entry[0]
+                if not isinstance(entry_scope_id, str) or not entry_scope_id:
                     continue
-                if scope.contains(scope_id):
+                if scope.contains(entry_scope_id):
                     return True
             return False
 
