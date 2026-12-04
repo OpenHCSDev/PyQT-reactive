@@ -195,10 +195,11 @@ class ResponsiveTwoRowWidget(QWidget):
             self._do_switch()
 
     def _calculate_content_width(self) -> int:
-        """Return the minimum width required to keep every widget on one row."""
+        """Return the minimum width required to keep every visible widget on one row."""
 
         return _required_row_width(
-            [widget for widget, _ in (*self._left_widgets, *self._right_widgets)],
+            [widget for widget, _ in (*self._left_widgets, *self._right_widgets)
+             if not widget.isHidden()],
             spacing=self._row1_layout.spacing(),
             margins=self._row1_layout.contentsMargins(),
         )

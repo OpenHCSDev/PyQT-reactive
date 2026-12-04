@@ -92,14 +92,16 @@ class ParameterFormChromeSync:
                 break
 
     def refresh_source_line(self, param_name: str) -> None:
-        """Name under a field's label where its value comes from, as the form's wording
-        words it: after an edit here, and after an ancestor's edit moves what it inherits."""
+        """Update the label's source line (when worded) and hover tooltip provenance."""
         manager = self.manager
         if param_name in manager.labels:
             path = manager._object_state_path_for_field(param_name).value
-            manager.labels[param_name].set_source(
-                manager.config.placeholder_wording.source(manager.state, path)
-            )
+            wording = manager.config.placeholder_wording
+            label = manager.labels[param_name]
+            label.set_source(wording.source(manager.state, path))
+            tip = wording.tooltip(manager.state, path)
+            if tip is not None:
+                label.setToolTip(tip)
 
     def update_label_styling(
         self,

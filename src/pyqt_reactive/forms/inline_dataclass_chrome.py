@@ -237,9 +237,11 @@ class InlineDataclassChildChrome(ChildFieldChrome):
         self,
         identity: InlineDataclassChildFieldIdentity,
     ) -> QPushButton:
-        button = QPushButton("Reset")
-        button.setMaximumWidth(60)
-        button.setFixedHeight(min(CURRENT_LAYOUT.button_height, 24))
+        from formbridge.utils.styling_utils import RESET_BUTTON_SYMBOL
+
+        size = min(CURRENT_LAYOUT.button_height, 24)
+        button = QPushButton(RESET_BUTTON_SYMBOL)
+        button.setFixedSize(size, size)
         button.setToolTip(f"Reset {identity.field_name} to default")
         ResetButtonStyler.apply(button, self.context.color_scheme or ColorScheme())
         button.clicked.connect(lambda: self.context.reset_child(identity.field_name))
