@@ -43,7 +43,7 @@ def _create_optimized_reset_button(field_id: str, param_name: str, reset_callbac
     """
     Optimized reset button factory - reuses configuration to save ~0.15ms per button.
 
-    Creates a compact inline icon reset button (hidden until the field has an override).
+    Creates a compact inline icon reset button shown on every option.
     """
     from PySide6.QtWidgets import QPushButton
     from formbridge.utils.styling_utils import RESET_BUTTON_SYMBOL, RESET_BUTTON_TOOLTIP
@@ -52,7 +52,6 @@ def _create_optimized_reset_button(field_id: str, param_name: str, reset_callbac
     button.setObjectName(f"{field_id}_reset")
     button.setToolTip(RESET_BUTTON_TOOLTIP)
     button.setFixedSize(CURRENT_LAYOUT.button_height, CURRENT_LAYOUT.button_height)
-    button.setVisible(False)
     button.clicked.connect(reset_callback)
     return button
 
