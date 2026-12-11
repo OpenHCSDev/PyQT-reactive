@@ -63,7 +63,7 @@ class DeclaredRow(DeclaredPart, FollowedValueView, QWidget, metaclass=PyQtWidget
         self.editor = QtValueEditor.declared_for(field)
         self.label = QLabel(field.label)
         self.label.setWordWrap(True)
-        self.help_label = QLabel(field.help)
+        self.help_label = QLabel(field.help, self)
         self.help_label.setWordWrap(True)
         self.help_label.setVisible(bool(field.help))
         self.feedback = NoticeLine(color_scheme)
