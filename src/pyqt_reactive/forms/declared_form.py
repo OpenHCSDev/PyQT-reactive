@@ -113,8 +113,3 @@ class DeclaredForm(FollowingForm, QWidget):
 
     def editor(self, path: DottedFieldPath) -> QtValueEditor:
         return self.values[path.value].editor
-
-    @property
-    def refused(self) -> bool:
-        """Whether any editor is showing a refusal of what was typed."""
-        return any(row.refused for row in self.values.values())
