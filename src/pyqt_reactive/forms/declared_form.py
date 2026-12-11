@@ -17,12 +17,29 @@ from formbridge.forms.parameter_form_service import ParameterFormService
 from formbridge.forms.parameter_info_types import DirectDataclassInfo, ParameterInfo
 from formbridge.forms.value_editing import ValueEditing
 from objectstate import DottedFieldPath, ObjectState
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
 
 from pyqt_reactive.forms.declared_editors import QtValueEditor
 from pyqt_reactive.protocols.widget_adapters import PyQtWidgetMeta
 from pyqt_reactive.theming import ColorScheme, StatusColorRole
 from pyqt_reactive.widgets.status_line import NoticeLine
+
+
+class FormColumn(QVBoxLayout):
+    """Form content stays together at the top instead of stretching its rows."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+
+class UnpaddedFormColumn(FormColumn):
+    """A row or whole form has no padding inside its enclosing page."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setContentsMargins(0, 0, 0, 0)
 
 
 class DeclaredPart(FollowedFieldView, DeclaredViews):
@@ -46,12 +63,14 @@ class DeclaredRow(DeclaredPart, FollowedValueView, QWidget, metaclass=PyQtWidget
         self.editor = QtValueEditor.declared_for(field)
         self.label = QLabel(field.label)
         self.label.setWordWrap(True)
-        self.label.setToolTip(field.help)
+        self.help_label = QLabel(field.help)
+        self.help_label.setWordWrap(True)
+        self.help_label.setVisible(bool(field.help))
         self.feedback = NoticeLine(color_scheme)
         self.editor.feedback_changed.connect(self.show_feedback)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout = UnpaddedFormColumn(self)
         layout.addWidget(self.label)
+        layout.addWidget(self.help_label)
         layout.addWidget(self.editor)
         layout.addWidget(self.feedback)
 
@@ -76,7 +95,7 @@ class DeclaredGroup(DeclaredPart, QGroupBox, metaclass=PyQtWidgetMeta, shows=(Di
         self.field = field
         self.setToolTip(field.help)
         self.parts = DeclaredPart.of(field.state, field.path.value, color_scheme)
-        layout = QVBoxLayout(self)
+        layout = FormColumn(self)
         for part in self.parts:
             layout.addWidget(part)
 
@@ -101,8 +120,7 @@ class DeclaredForm(FollowingForm, QWidget):
         super().__init__(parent)
         self.state = state
         self.parts = DeclaredPart.of(state, "", color_scheme)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout = UnpaddedFormColumn(self)
         for part in self.parts:
             layout.addWidget(part)
         self.build_index()
