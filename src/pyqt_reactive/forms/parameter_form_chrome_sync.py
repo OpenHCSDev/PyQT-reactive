@@ -71,13 +71,14 @@ class ParameterFormChromeSync:
         if not isinstance(groupbox, DirtyMarkerSettable):
             return
 
+        edit_state = manager.state.edit_state
         if manager.field_id:
             owner_path = DottedFieldPath(manager.field_id)
-            has_dirty = owner_path.contains_any(manager.state.dirty_fields)
-            has_sig_diff = owner_path.contains_any(manager.state.signature_diff_fields)
+            has_dirty = owner_path.contains_any(edit_state.dirty_fields)
+            has_sig_diff = owner_path.contains_any(edit_state.signature_diff_fields)
         else:
-            has_dirty = bool(manager.state.dirty_fields)
-            has_sig_diff = bool(manager.state.signature_diff_fields)
+            has_dirty = bool(edit_state.dirty_fields)
+            has_sig_diff = bool(edit_state.signature_diff_fields)
 
         groupbox.set_dirty_marker(has_dirty, has_sig_diff)
 
@@ -120,8 +121,9 @@ class ParameterFormChromeSync:
             param_name=param_name,
         ):
             dotted_path = DottedFieldPath(manager.field_id).child(param_name)
-            should_underline = dotted_path.contains_any(manager.state.signature_diff_fields)
-            is_dirty = dotted_path.contains_any(manager.state.dirty_fields)
+            edit_state = manager.state.edit_state
+            should_underline = dotted_path.contains_any(edit_state.signature_diff_fields)
+            is_dirty = dotted_path.contains_any(edit_state.dirty_fields)
 
             if param_name in manager.labels:
                 label = manager.labels[param_name]
@@ -282,11 +284,12 @@ class ParameterFormChromeSync:
         from pyqt_reactive.protocols.widget_protocols import ValueSettable
 
         manager = self.manager
+        parameters = manager.state.edit_state.parameters
         for param_name, widget in manager.widgets.items():
             if isinstance(widget, ValueSettable):
                 dotted_path = DottedFieldPath(manager.field_id).child(param_name).value
-                if dotted_path in manager.state.parameters:
-                    value = manager.state.parameters.get(dotted_path)
+                if dotted_path in parameters:
+                    value = parameters.get(dotted_path)
                     manager._widget_service.update_widget_value(widget, value, param_name, False, manager)
 
         for nested_manager in manager.nested_managers.values():
@@ -302,6 +305,7 @@ class ParameterFormChromeSync:
         from objectstate.time_travel_profile import TimeTravelProfiler
 
         manager = self.manager
+        parameters = manager.state.edit_state.parameters
         manager_path = DottedFieldPath(manager.field_id)
         missing = object()
         refreshed_container_paths: set[str] = set()
@@ -320,7 +324,7 @@ class ParameterFormChromeSync:
                     owner_path = manager_path.child(owner_field).value
                     if owner_path != path and owner_path not in refreshed_container_paths:
                         owner_widget = manager.widgets.get(owner_field)
-                        raw_value = manager.state.parameters.get(owner_path, missing)
+                        raw_value = parameters.get(owner_path, missing)
                         with TimeTravelProfiler.phase(
                             "pyqt.chrome.resolve_owner_value",
                             manager_field_id=manager.field_id,
@@ -379,7 +383,7 @@ class ParameterFormChromeSync:
                     leaf_field = field_path.field_name
                     widget = manager.widgets.get(leaf_field)
                     if isinstance(widget, ValueSettable):
-                        value = manager.state.parameters.get(path, missing)
+                        value = parameters.get(path, missing)
                         if value is not missing:
                             skip_context_behavior = value is None
                             manager._widget_service.update_widget_value(
@@ -410,6 +414,6 @@ class ParameterFormChromeSync:
 
     def dispatch_reset(self, param_name: str) -> None:
         dotted_path = DottedFieldPath(self.manager.field_id).child(param_name).value
-        reset_value = self.manager.state.parameters.get(dotted_path)
+        reset_value = self.manager.state.edit_state.parameters.get(dotted_path)
         event = FieldChangeEvent(param_name, reset_value, self.manager, is_reset=True)
         FieldChangeDispatcher.instance().dispatch(event)

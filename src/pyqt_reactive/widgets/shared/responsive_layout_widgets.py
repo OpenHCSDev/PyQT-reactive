@@ -91,7 +91,7 @@ class ResponsiveTwoRowWidget(QWidget):
 
         # Row 1: Always visible, contains left widgets + maybe right widgets
         self._row1 = QWidget()
-        self._row1.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._row1.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._row1_layout = QHBoxLayout(self._row1)
         self._row1_layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self._row1_layout.setContentsMargins(*margins)
@@ -101,7 +101,7 @@ class ResponsiveTwoRowWidget(QWidget):
         # Row 2: Only for right widgets in vertical mode
         self._row2 = QWidget(self)  # Explicitly parent to self
         self._row2.setWindowFlags(Qt.WindowType.Widget)  # Ensure it's a widget, not a window
-        self._row2.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._row2.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._row2_layout = QHBoxLayout(self._row2)
         self._row2_layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self._row2_layout.setContentsMargins(*margins)
@@ -237,6 +237,7 @@ class ResponsiveTwoRowWidget(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self.updateGeometry()
         self._timer.start(0)
 
     def minimumSizeHint(self) -> QSize:
@@ -262,7 +263,7 @@ class ResponsiveTwoRowWidget(QWidget):
             main_spacing = self._main_layout.spacing()
             min_height = row1_height + main_spacing + row2_height
         
-        return QSize(min_width, min_height)
+        return QSize(min_width, max(min_height, self.heightForWidth(self.width())))
 
     def sizeHint(self) -> QSize:
         """Return preferred size - only include visible content."""
@@ -277,7 +278,7 @@ class ResponsiveTwoRowWidget(QWidget):
             main_spacing = self._main_layout.spacing()
             height = row1_height + main_spacing + row2_height
         
-        return QSize(width, height)
+        return QSize(width, max(height, self.heightForWidth(self.width())))
 
 
 class ResponsiveParameterRow(ResponsiveTwoRowWidget):
