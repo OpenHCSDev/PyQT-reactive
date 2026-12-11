@@ -14,6 +14,7 @@ from typing import ClassVar, get_args, get_origin
 from magicgui.widgets import Widget as MagicGuiWidget
 from magicgui.widgets import create_widget
 from objectstate import DataclassFieldAccess
+from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QIntValidator, QValidator
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -214,6 +215,7 @@ class TypedLiteralContainerEdit(
     ValueSettable,
     ChangeSignalEmitter,
     CurrentValueValidatable,
+    ResolvedValuePreviewSettable,
     metaclass=PyQtWidgetMeta,
 ):
     """Literal editor that preserves a declared container's runtime identity."""
@@ -235,6 +237,14 @@ class TypedLiteralContainerEdit(
         value = self._project_container(value)
         self._validate_container(value)
         super().set_value(project_literal_edit_value(value))
+
+    def set_resolved_value_preview(self, value: ParameterValue | None) -> None:
+        """Use the editor's own literal spelling without replacing its syntax help."""
+        with QSignalBlocker(self):
+            self.set_value(value)
+            self.setPlaceholderText(self.text())
+            self.clear()
+        self.mark_placeholder_state()
 
     def get_value(self) -> ParameterValue | None:
         """Parse the complete editor text or fail before it reaches ObjectState."""
@@ -310,7 +320,7 @@ class TypedLiteralContainerEdit(
     def _syntax_help(self) -> str:
         example = {
             list: "['value']",
-            tuple: "(1, 2)",
+            tuple: "('value',)",
             dict: "{'key': 'value'}",
         }[self._container_type]
         return (
