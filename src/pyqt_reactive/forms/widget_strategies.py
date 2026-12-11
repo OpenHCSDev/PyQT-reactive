@@ -13,6 +13,7 @@ from typing import ClassVar, get_args, get_origin
 
 from magicgui.widgets import Widget as MagicGuiWidget
 from magicgui.widgets import create_widget
+from metaclass_registry import AutoRegisterMeta
 from objectstate import DataclassFieldAccess
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QIntValidator, QValidator
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 from python_introspect import (
     AnnotationChoices,
+    RegisteredClassChoices,
     declared_annotation_choices,
     enum_member_type,
     get_enum_from_list,
@@ -866,6 +868,18 @@ class PySide6WidgetCreationAuthority:
             resolved = self._resolve_request(request)
 
         choices = declared_annotation_choices(request.param_type)
+        if choices is None:
+            choice_type = resolved.resolved_type
+            origin = get_origin(choice_type)
+            arguments = get_args(choice_type)
+            if origin is list and len(arguments) == 1:
+                choice_type = arguments[0]
+            elif origin is tuple and len(arguments) == 2 and arguments[1] is Ellipsis:
+                choice_type = arguments[0]
+            if get_origin(choice_type) is type:
+                (family,) = get_args(choice_type)
+                if isinstance(family, AutoRegisterMeta):
+                    choices = RegisteredClassChoices(family)
         if choices is not None:
             if get_origin(resolved.resolved_type) in (list, tuple):
                 return CHECKBOX_GROUP_WIDGET_FACTORY.create_from_choices(
