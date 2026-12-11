@@ -71,28 +71,8 @@ class ParameterOpsService:
         """Reset parameter using type-safe dispatch."""
         info = manager.form_structure.get_parameter_info(param_name)
         if info is None:
-            # Parameter not in form structure (e.g., enabled rendered in header)
-            # Fall back to direct state reset
-            dotted_path = manager._object_state_path_for_field(param_name).value
-            manager.state.reset_parameter(dotted_path)
-            reset_value = manager.state.parameters.get(dotted_path)
-
-            # Invalidate cache token
-            from objectstate import ObjectStateRegistry
-            ObjectStateRegistry.increment_token()
-
-            # Update widget directly if exists
-            if param_name in manager.widgets:
-                widget = manager.widgets[param_name]
-                from .signal_service import SignalService
-                with SignalService.block_signals(widget):
-                    manager._widget_service.overwrite_widget_value(
-                        widget, reset_value, param_name, skip_context_behavior=False, manager=manager
-                    )
-            # Emit event for consistency
-            from .field_change_dispatcher import FieldChangeDispatcher, FieldChangeEvent
-            event = FieldChangeEvent(param_name, reset_value, manager, is_reset=True)
-            FieldChangeDispatcher.instance().dispatch(event)
+            # Header fields use the same reset path as ordinary value widgets.
+            self._reset_value_widget_parameter(param_name, manager)
             return
         self._reset(info, manager)
 
@@ -106,9 +86,9 @@ class ParameterOpsService:
         """Reset Optional[Dataclass] field - sync checkbox and reset nested manager."""
         param_name = info.name
         dotted_path = manager._object_state_path_for_field(param_name).value
-        # MODEL mutation through ObjectState (handles tracking)
-        manager.state.reset_parameter(dotted_path)
-        reset_value = manager.state.parameters.get(dotted_path)
+        edit_state = manager.state.edit_state
+        edit_state.reset_parameter(dotted_path)
+        reset_value = edit_state.parameters.get(dotted_path)
 
         if param_name in manager.widgets:
             container = manager.widgets[param_name]
@@ -154,8 +134,9 @@ class ParameterOpsService:
     def _reset_value_widget_parameter(self, param_name: str, manager) -> None:
         """Reset a parameter whose form widget owns its value directly."""
         dotted_path = manager._object_state_path_for_field(param_name).value
-        manager.state.reset_parameter(dotted_path)
-        reset_value = manager.state.parameters.get(dotted_path)
+        edit_state = manager.state.edit_state
+        edit_state.reset_parameter(dotted_path)
+        reset_value = edit_state.parameters.get(dotted_path)
 
         from objectstate import ObjectStateRegistry
         ObjectStateRegistry.increment_token()
@@ -305,7 +286,7 @@ class ParameterOpsService:
                     continue
 
                 full_path = manager._object_state_path_for_field(param_name).value
-                if manager.state.parameters.get(full_path) is None:
+                if manager.state.edit_state.parameters.get(full_path) is None:
                     with monitor.measure():
                         manager._widget_service.show_resolved_value_as_placeholder(
                             widget, param_name, manager

@@ -9,6 +9,7 @@ from objectstate import (
     DataclassFieldAccess,
     DottedFieldPath,
     FieldAccessError,
+    ObjectStateRegistry,
     register_hierarchy_relationship,
     unregister_hierarchy_relationship,
 )
@@ -151,11 +152,12 @@ class ParameterFormTypeResolver:
 
     @staticmethod
     def scoped_parameters(state, field_id: str) -> ParameterDefaultsByName:
-        """Project ObjectState's flat parameters into one form manager scope."""
+        """Project authored raw parameters into one form manager scope."""
+        parameters = state.edit_state.parameters
         return ParameterDefaultsByName(
             (
                 parameter_path.field_name,
-                state.parameters[parameter_path.value],
+                parameters[parameter_path.value],
             )
             for parameter_path in state.direct_parameter_paths(field_id)
         )
@@ -399,7 +401,7 @@ class ParameterFormManager(
             self.read_only = config.read_only
             self.before_mutation = config.before_mutation
             self._parent_manager = config.parent_manager
-            self._form_build_transaction = (
+            self._form_build_transaction: FormBuildTransaction = (
                 FormBuildTransaction(self)
                 if self._parent_manager is None
                 else self._parent_manager._form_build_transaction
@@ -858,25 +860,9 @@ class ParameterFormManager(
                     widget, converted_value, param_name, False, self
                 )
 
-        # ATOMIC: If this state has a parent, wrap in atomic so forwarded parent
-        # updates remain one undo step while preserving this state's scope as the
-        # semantic edit owner.
-        has_parent = self.state._parent_state is not None
-        logger.debug(
-            f"[ATOMIC_CHECK] field_id={self.field_id}, has_parent={has_parent}, state={self.state}"
-        )
-        if has_parent:
-            from objectstate import ObjectStateRegistry
-
-            logger.debug(f"[ATOMIC_CHECK] Entering atomic block for {param_name}")
-            with ObjectStateRegistry.atomic("edit parameter", scope_id=self.scope_id):
-                # Route through dispatcher for consistent behavior (sibling refresh, cross-window, etc.)
-                # This is INSIDE the atomic block so parent step updates are also coalesced
-                event = FieldChangeEvent(param_name, converted_value, self)
-                FieldChangeDispatcher.instance().dispatch(event)
-            logger.debug(f"[ATOMIC_CHECK] Exited atomic block for {param_name}")
-        else:
-            # Route through dispatcher for consistent behavior (sibling refresh, cross-window, etc.)
+        # Keep every editor write in one author-scoped undo step.
+        edit_state = self.state.edit_state
+        with ObjectStateRegistry.atomic("edit parameter", scope_id=edit_state.scope_id):
             event = FieldChangeEvent(param_name, converted_value, self)
             FieldChangeDispatcher.instance().dispatch(event)
 
@@ -910,7 +896,7 @@ class ParameterFormManager(
         from formbridge.utils.styling_utils import update_reset_button_styling
 
         reset_button = self.reset_buttons[param_name]
-        update_reset_button_styling(reset_button, self.state, self.field_id, param_name)
+        update_reset_button_styling(reset_button, self.state.edit_state, self.field_id, param_name)
 
     def queue_field_flash(self, full_path: str) -> None:
         """Queue flash feedback for a changed field path."""

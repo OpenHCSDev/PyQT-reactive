@@ -1075,11 +1075,9 @@ class WidgetCreationPipeline:
         manager = self.runtime.ctx.manager
         converted_value = manager._convert_widget_value(value, pname)
         event = FieldChangeEvent(pname, converted_value, manager)
-        if manager.state and manager.state._parent_state is not None:
-            with ObjectStateRegistry.atomic(
-                "edit parameter",
-                scope_id=manager.scope_id,
-            ):
-                FieldChangeDispatcher.instance().dispatch(event)
-        else:
+        edit_state = manager.state.edit_state
+        with ObjectStateRegistry.atomic(
+            "edit parameter",
+            scope_id=edit_state.scope_id,
+        ):
             FieldChangeDispatcher.instance().dispatch(event)
