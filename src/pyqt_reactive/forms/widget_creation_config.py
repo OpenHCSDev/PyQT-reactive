@@ -9,7 +9,8 @@ import logging
 import itertools
 from typing import Callable, ClassVar, TYPE_CHECKING
 from metaclass_registry import AutoRegisterMeta
-from python_introspect import resolve_optional
+from python_introspect import declared_annotation_choices, resolve_optional
+from pyqt_reactive.forms.member_family_widget import MemberFamilyWidget
 
 from .widget_creation_types import (
     ParameterFormManager, ParameterInfo,
@@ -19,7 +20,10 @@ from pyqt_reactive.services.field_change_dispatcher import FieldChangeDispatcher
 from pyqt_reactive.services.widget_service import WidgetService
 from pyqt_reactive.widgets.shared.responsive_layout_widgets import ResponsiveParameterRow
 from formbridge.forms.layout_constants import CURRENT_LAYOUT
-from formbridge.forms.parameter_info_types import DirectDataclassInfo, InlineDataclassWidgetInfo, OptionalDataclassInfo
+from formbridge.forms.parameter_info_types import (
+    DirectDataclassInfo, InlineDataclassWidgetInfo, MemberFamilyInfo,
+    OptionalDataclassInfo, OptionalMemberFamilyInfo,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -572,6 +576,20 @@ class RegularWidgetCreation(WidgetCreationConfig):
         rt.ctx.container.set_reset_button(reset_button)
         rt.ctx.manager.reset_buttons[rt.ctx.param_info.name] = reset_button
         rt.ctx.manager._update_reset_button_styling(rt.ctx.param_info.name)
+
+
+class MemberFamilyWidgetCreation(RegularWidgetCreation):
+    parameter_type = MemberFamilyInfo
+
+    @staticmethod
+    def create_main_widget(ctx: WidgetBuildContext) -> QWidget:
+        if declared_annotation_choices(ctx.param_info.type) is not None:
+            return RegularWidgetCreation.create_main_widget(ctx)
+        return MemberFamilyWidget(ctx)
+
+
+class OptionalMemberFamilyWidgetCreation(MemberFamilyWidgetCreation):
+    parameter_type = OptionalMemberFamilyInfo
 
 
 class NestedWidgetCreation(WidgetCreationConfig):

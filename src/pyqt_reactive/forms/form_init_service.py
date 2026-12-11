@@ -181,6 +181,12 @@ class FormBuildTransaction:
         self._work_timer.timeout.connect(self._run_next_slice)
         root_manager.destroyed.connect(self.cancel)
 
+    def for_nested_manager(self, manager) -> "FormBuildTransaction":
+        """Share the initial build; a later member change owns a fresh subtree build."""
+        if self.complete:
+            return FormBuildTransaction(manager)
+        return self
+
     def begin_registration(self) -> None:
         if self._state is not FormBuildState.ACTIVE:
             raise RuntimeError("Cannot register form work after finalization.")
@@ -684,8 +690,8 @@ class FormBuildOrchestrator:
         """Finalize one complete root form generation exactly once."""
         pass  # timer decorator - optional
 
-        if self.is_nested_manager(manager):
-            raise ValueError("Form generation finalization requires the root manager.")
+        if manager._form_build_transaction.root_manager is not manager:
+            raise ValueError("Form generation finalization requires the transaction root.")
 
         managers = tuple(self._walk_managers(manager))
 
