@@ -501,7 +501,7 @@ class ParameterFormManager(
             self.labels = {}  # Track LabelWithHelp widgets for bold styling
             self._field_flash_targets: Dict[str, "StructuralFlashTarget"] = {}
             self.form_tree = ParameterFormTreeIndex(self)
-            self.chrome_sync = ParameterFormChromeSync(self)
+            self.chrome_sync: ParameterFormChromeSync = ParameterFormChromeSync(self)
 
             # STEP 4: VIEW-only flags (state tracking is in ObjectState)
             self._initial_load_complete, self._block_cross_window_updates, self._in_reset = (
