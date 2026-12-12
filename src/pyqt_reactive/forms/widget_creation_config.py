@@ -10,6 +10,12 @@ import itertools
 from typing import Callable, ClassVar, TYPE_CHECKING
 from metaclass_registry import AutoRegisterMeta
 from python_introspect import resolve_optional
+from objectstate import ObjectStateRegistry
+from formbridge.forms.declared_fields import DeclaredField
+from formbridge.forms.value_editing import ValueEditing
+from pyqt_reactive.forms.field_feedback import FieldFeedback
+from pyqt_reactive.theming import WidgetTheme
+from pyqt_reactive.widgets.status_line import NoticeLine
 
 from .widget_creation_types import (
     ParameterFormManager, ParameterInfo,
@@ -493,6 +499,9 @@ class WidgetCreationConfig(ABC, metaclass=AutoRegisterMeta):
     def place_widget(self, rt: WidgetCreationRuntime) -> None:
         rt.ctx.layout.addWidget(rt.main_widget)
 
+    def place_feedback(self, rt: WidgetCreationRuntime) -> None:
+        rt.ctx.container.layout().addWidget(rt.feedback)
+
     def add_reset_controls(self, rt: WidgetCreationRuntime) -> None:
         if not rt.ctx.manager.read_only:
             self.add_reset_button(rt)
@@ -566,7 +575,7 @@ class RegularWidgetCreation(WidgetCreationConfig):
         reset_button = _create_optimized_reset_button(
             rt.ctx.manager.config.field_id,
             rt.ctx.param_info.name,
-            self.reset_callback(rt),
+            rt.reset_parameter,
         )
         rt.log_widget("reset_button", reset_button)
         rt.ctx.container.set_reset_button(reset_button)
@@ -689,6 +698,7 @@ class NestedWidgetCreation(WidgetCreationConfig):
             rt.ctx.container.set_scope_color_scheme(scope_color_scheme)
 
     def create_layout(self, ctx: WidgetBuildContext) -> QLayout:
+        assert ctx.container is not None
         return ctx.container.layout()
 
     def reset_callback(self, runtime: WidgetCreationRuntime) -> Callable[[], None]:
@@ -706,7 +716,7 @@ class NestedWidgetCreation(WidgetCreationConfig):
         reset_all_button.setToolTip(f"Reset all parameters in {rt.ctx.display_info['field_label']} to defaults")
         ResetButtonStyler.apply(reset_all_button, rt.ctx.manager.color_scheme)
         rt.log_widget("reset_all", reset_all_button)
-        reset_all = self.reset_callback(rt)
+        reset_all = rt.reset_parameter
         reset_all_button.clicked.connect(lambda: reset_all())
         rt.ctx.container.addResetAllTitleWidget(reset_all_button)
 
@@ -962,7 +972,7 @@ class OptionalNestedWidgetCreation(NestedWidgetCreation):
         rt.main_widget.setEnabled(rt.ctx.current_value is not None)
 
     def add_reset_button(self, rt: WidgetCreationRuntime) -> None:
-        self.title_components.reset_all_button.clicked.connect(self.reset_callback(rt))
+        self.title_components.reset_all_button.clicked.connect(rt.reset_parameter)
 
     def connect_structure(self, rt: WidgetCreationRuntime) -> None:
         title = self.title_components
@@ -974,13 +984,41 @@ class OptionalNestedWidgetCreation(NestedWidgetCreation):
 
 
 @dataclass
-class WidgetCreationRuntime:
+class WidgetCreationRuntime(FieldFeedback, ValueEditing):
     """Mutable state for one widget-creation pipeline execution."""
 
     config: WidgetCreationConfig
     ctx: WidgetBuildContext
     create_seq: int
+    feedback: NoticeLine
     main_widget: QWidget | None = None
+
+    @property
+    def field(self) -> DeclaredField:
+        manager = self.ctx.manager
+        return DeclaredField(
+            manager.state,
+            manager._object_state_path_for_field(self.ctx.param_info.name),
+        )
+
+    def on_widget_change(self, _pname: str, value: object) -> None:
+        self.send(value)
+
+    def write_value(self, value: object) -> None:
+        manager = self.ctx.manager
+        pname = self.ctx.param_info.name
+        converted_value = manager._convert_widget_value(value, pname)
+        self.field.validate(converted_value)
+        event = FieldChangeEvent(pname, converted_value, manager)
+        with ObjectStateRegistry.atomic(
+            "edit parameter",
+            scope_id=self.field.edit_state.scope_id,
+        ):
+            FieldChangeDispatcher.instance().dispatch(event)
+
+    def reset_parameter(self) -> None:
+        self.config.reset_callback(self)()
+        self.clear_feedback()
 
     def log_widget(self, stage: str, widget: QWidget | None) -> None:
         rt = self
@@ -1041,21 +1079,24 @@ class WidgetCreationPipeline:
             config=config,
             ctx=ctx,
             create_seq=next(_WIDGET_CREATE_SEQ),
+            feedback=NoticeLine(WidgetTheme.from_optional(manager.config.color_scheme).scheme),
         )
         logger.debug("create_widget_parametric: config type=%s", type(config).__name__)
 
     def run(self) -> QWidget:
         self.create_container()
         rt = self.runtime
+        rt.ctx.manager.chrome_sync.field_editors[rt.ctx.param_info.name] = rt
         with rt.config.content_update(rt):
             rt.config.configure_container(rt)
             rt.ctx = rt.ctx.with_layout(rt.config.create_layout(rt.ctx))
             rt.config.add_title(rt)
             self.create_main_widget()
             rt.config.place_widget(rt)
+            rt.config.place_feedback(rt)
             rt.config.add_reset_controls(rt)
             rt.config.connect_structure(rt)
-            rt.config.store_widget(rt, self.on_widget_change)
+            rt.config.store_widget(rt, rt.on_widget_change)
             rt.ctx.manager.chrome_sync.update_label_styling(rt.ctx.param_info.name)
         return rt.ctx.container
 
@@ -1068,18 +1109,3 @@ class WidgetCreationPipeline:
         rt = self.runtime
         rt.main_widget = rt.config.create_main_widget(rt.ctx)
         rt.log_widget("main_widget", rt.main_widget)
-
-    def on_widget_change(self, pname, value) -> None:
-        from objectstate import ObjectStateRegistry
-
-        manager = self.runtime.ctx.manager
-        converted_value = manager._convert_widget_value(value, pname)
-        event = FieldChangeEvent(pname, converted_value, manager)
-        if manager.state and manager.state._parent_state is not None:
-            with ObjectStateRegistry.atomic(
-                "edit parameter",
-                scope_id=manager.scope_id,
-            ):
-                FieldChangeDispatcher.instance().dispatch(event)
-        else:
-            FieldChangeDispatcher.instance().dispatch(event)

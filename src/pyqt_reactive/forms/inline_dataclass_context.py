@@ -88,7 +88,7 @@ class InlineDataclassFormContext:
         return None
 
     def raw_child_value(self, field_name: str):
-        return self.state.parameters.get(self.child_path(field_name).value)
+        return self.state.edit_state.parameters.get(self.child_path(field_name).value)
 
     def resolved_child_value(self, field_name: str):
         return self.state.get_resolved_value(self.child_path(field_name).value)
@@ -101,8 +101,9 @@ class InlineDataclassFormContext:
 
     def reset_child(self, field_name: str) -> None:
         identity = self.child_identity(field_name)
-        container_value = self.state.parameters[self.owner_path.value]
-        default_value = self.state.parameter_structure.declarations[
+        edit_state = self.state.edit_state
+        container_value = edit_state.parameters[self.owner_path.value]
+        default_value = edit_state.parameter_structure.declarations[
             identity.object_state_path.value
         ].default_value
         if self.raw_child_value(field_name) == default_value:
@@ -117,12 +118,13 @@ class InlineDataclassFormContext:
     def reset_children(self) -> None:
         """Reset every declared inline dataclass child field in one update."""
 
-        container_value = self.state.parameters[self.owner_path.value]
+        edit_state = self.state.edit_state
+        container_value = edit_state.parameters[self.owner_path.value]
         updates = {}
         for dataclass_field in dataclass_fields(self.owner_type):
             field_name = dataclass_field.name
             identity = self.child_identity(field_name)
-            default_value = self.state.parameter_structure.declarations[
+            default_value = edit_state.parameter_structure.declarations[
                 identity.object_state_path.value
             ].default_value
             if self.raw_child_value(field_name) != default_value:
@@ -175,7 +177,7 @@ class InlineDataclassFormContext:
 
         update_reset_button_styling(
             button,
-            self.state,
+            self.state.edit_state,
             self.manager.field_id,
             self.child_manager_path(field_name).value,
         )

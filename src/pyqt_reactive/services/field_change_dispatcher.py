@@ -106,14 +106,15 @@ class SourceStateUpdateStage:
 
         if context.source.before_mutation is not None:
             context.source.before_mutation()
+        edit_state = context.source.state.edit_state
         if context.event.is_reset:
-            changed_paths = context.source.state.update_parameter(
+            changed_paths = edit_state.update_parameter(
                 context.field_path.value,
                 context.event.value,
             )
         else:
             with ObjectStateRegistry.defer_live_invalidations():
-                changed_paths = context.source.state.update_parameter(
+                changed_paths = edit_state.update_parameter(
                     context.field_path.value,
                     context.event.value,
                 )

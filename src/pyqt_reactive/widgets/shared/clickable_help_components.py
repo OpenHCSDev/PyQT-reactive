@@ -662,6 +662,7 @@ class ProvenanceLabel(QLabel, ProvenanceNavigationMixin):
         if self._base_point_size <= 0:
             self._base_point_size = 9.0
         self.setMouseTracking(True)
+        self.setWordWrap(True)
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
     def set_base_bold(self, bold: bool) -> None:
