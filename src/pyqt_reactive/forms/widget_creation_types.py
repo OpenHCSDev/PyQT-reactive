@@ -17,6 +17,8 @@ from dataclasses import dataclass, replace as dataclass_replace
 
 # Import ParameterInfo ABC from shared UI module
 from formbridge.forms.parameter_info_types import ParameterInfo
+from objectstate import DottedFieldPath
+from pyqt_reactive.forms.field_feedback import FieldChrome
 
 
 class DisplayInfo(TypedDict, total=False):
@@ -97,6 +99,12 @@ class ParameterFormManager(ABC, metaclass=_CombinedMeta):
     service: Any
     _widget_ops: Any
     _on_build_complete_callbacks: list
+    chrome_sync: FieldChrome
+
+    @abstractmethod
+    def _object_state_path_for_field(self, field_name: str) -> DottedFieldPath:
+        """Bind a direct field to this manager's absolute ObjectState scope."""
+        raise NotImplementedError
 
     @abstractmethod
     def owns_field_path(self, field_path: str) -> bool:

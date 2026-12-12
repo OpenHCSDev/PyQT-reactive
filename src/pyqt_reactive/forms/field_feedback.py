@@ -1,5 +1,7 @@
 """Native refusal display shared by declared rows and parameter forms."""
 
+from abc import ABC, abstractmethod
+
 from formbridge.forms.form_following import FollowedValueView
 from pyqt_reactive.theming import StatusColorRole
 from pyqt_reactive.widgets.status_line import NoticeLine
@@ -21,6 +23,17 @@ class FieldFeedback:
     def refused(self) -> bool:
         """Whether the native field is still displaying a refusal."""
         return bool(self.feedback.text())
+
+
+class FieldChrome(ABC):
+    """Field editors and label refresh available while building a form."""
+
+    field_editors: dict[str, FieldFeedback]
+
+    @abstractmethod
+    def update_label_styling(self, param_name: str) -> None:
+        """Refresh the label after its native editor is built."""
+        raise NotImplementedError
 
 
 class FeedbackValueView(FieldFeedback, FollowedValueView):

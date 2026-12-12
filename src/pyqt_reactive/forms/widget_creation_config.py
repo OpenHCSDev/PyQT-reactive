@@ -698,6 +698,7 @@ class NestedWidgetCreation(WidgetCreationConfig):
             rt.ctx.container.set_scope_color_scheme(scope_color_scheme)
 
     def create_layout(self, ctx: WidgetBuildContext) -> QLayout:
+        assert ctx.container is not None
         return ctx.container.layout()
 
     def reset_callback(self, runtime: WidgetCreationRuntime) -> Callable[[], None]:

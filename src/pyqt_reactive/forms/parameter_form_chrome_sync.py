@@ -6,16 +6,16 @@ from collections.abc import Iterable
 from typing import Any, Set
 
 from objectstate import DottedFieldPath
-from pyqt_reactive.forms.field_feedback import FieldFeedback
+from pyqt_reactive.forms.field_feedback import FieldChrome
 from pyqt_reactive.services.field_change_dispatcher import FieldChangeDispatcher, FieldChangeEvent
 
 
-class ParameterFormChromeSync:
+class ParameterFormChromeSync(FieldChrome):
     """Synchronizes labels, groupboxes, provenance controls, and widget state."""
 
     def __init__(self, manager: Any) -> None:
         self.manager = manager
-        self.field_editors: dict[str, FieldFeedback] = {}
+        self.field_editors = {}
 
     def changed_field_visuals(
         self,
