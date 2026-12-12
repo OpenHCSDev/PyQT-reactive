@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from typing import Any, Set
 
 from objectstate import DottedFieldPath
+from pyqt_reactive.forms.field_feedback import FieldFeedback
 from pyqt_reactive.services.field_change_dispatcher import FieldChangeDispatcher, FieldChangeEvent
 
 
@@ -14,6 +15,7 @@ class ParameterFormChromeSync:
 
     def __init__(self, manager: Any) -> None:
         self.manager = manager
+        self.field_editors: dict[str, FieldFeedback] = {}
 
     def changed_field_visuals(
         self,
@@ -320,6 +322,8 @@ class ParameterFormChromeSync:
             for path in paths:
                 field_path = DottedFieldPath(path)
                 owner_field = manager_path.direct_child_name(field_path)
+                if owner_field in manager.widgets and self.field_editors[owner_field].refused:
+                    continue
                 if owner_field is not None:
                     owner_path = manager_path.child(owner_field).value
                     if owner_path != path and owner_path not in refreshed_container_paths:

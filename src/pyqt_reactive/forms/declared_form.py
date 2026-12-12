@@ -21,8 +21,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
 
 from pyqt_reactive.forms.declared_editors import QtValueEditor
+from pyqt_reactive.forms.field_feedback import FeedbackValueView
 from pyqt_reactive.protocols.widget_adapters import PyQtWidgetMeta
-from pyqt_reactive.theming import ColorScheme, StatusColorRole
+from pyqt_reactive.theming import ColorScheme
 from pyqt_reactive.widgets.status_line import NoticeLine
 
 
@@ -51,7 +52,7 @@ class DeclaredPart(FollowedFieldView, DeclaredViews):
                 for path, parameter in ParameterFormService().parameters_for_state(state, parent)]
 
 
-class DeclaredRow(DeclaredPart, FollowedValueView, QWidget, metaclass=PyQtWidgetMeta, shows=(ParameterInfo,)):
+class DeclaredRow(DeclaredPart, FeedbackValueView, QWidget, metaclass=PyQtWidgetMeta, shows=(ParameterInfo,)):
     """A field with one value: its label over its editor, and the editor's refusal under it,
     kept for as long as the editor holds the refused text."""
 
@@ -67,7 +68,7 @@ class DeclaredRow(DeclaredPart, FollowedValueView, QWidget, metaclass=PyQtWidget
         self.help_label.setWordWrap(True)
         self.help_label.setVisible(bool(field.help))
         self.feedback = NoticeLine(color_scheme)
-        self.editor.feedback_changed.connect(self.show_feedback)
+        self.editor.feedback_changed.connect(self.display_feedback)
         layout = UnpaddedFormColumn(self)
         layout.addWidget(self.label)
         layout.addWidget(self.help_label)
@@ -76,16 +77,6 @@ class DeclaredRow(DeclaredPart, FollowedValueView, QWidget, metaclass=PyQtWidget
 
     def mark(self, changed: bool) -> None:
         self.label.setText(self.field.label + (self.changed_mark if changed else ""))
-
-    def show_feedback(self, text: str) -> None:
-        self.feedback.show_status(text, StatusColorRole.ERROR)
-        self.feedback.setVisible(bool(text))
-
-    @property
-    def refused(self) -> bool:
-        """Whether the editor is holding a refusal of what was typed."""
-        return bool(self.feedback.text())
-
 
 class DeclaredGroup(DeclaredPart, QGroupBox, metaclass=PyQtWidgetMeta, shows=(DirectDataclassInfo,)):
     """A nested dataclass field: its title over the rows of its own fields."""
