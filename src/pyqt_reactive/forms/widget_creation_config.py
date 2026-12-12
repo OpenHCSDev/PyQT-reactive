@@ -469,7 +469,7 @@ class WidgetCreationConfig(ABC, metaclass=AutoRegisterMeta):
         raise NotImplementedError
 
     def reset_callback(self, runtime: WidgetCreationRuntime) -> Callable[[], None]:
-        return runtime.reset_parameter
+        return lambda: runtime.ctx.manager.reset_parameter(runtime.ctx.param_info.name)
 
     def store_widget(self, runtime: WidgetCreationRuntime, on_change: Callable) -> None:
         from pyqt_reactive.forms.widget_strategies import PySide6WidgetEnhancer
@@ -575,7 +575,7 @@ class RegularWidgetCreation(WidgetCreationConfig):
         reset_button = _create_optimized_reset_button(
             rt.ctx.manager.config.field_id,
             rt.ctx.param_info.name,
-            self.reset_callback(rt),
+            rt.reset_parameter,
         )
         rt.log_widget("reset_button", reset_button)
         rt.ctx.container.set_reset_button(reset_button)
@@ -715,7 +715,7 @@ class NestedWidgetCreation(WidgetCreationConfig):
         reset_all_button.setToolTip(f"Reset all parameters in {rt.ctx.display_info['field_label']} to defaults")
         ResetButtonStyler.apply(reset_all_button, rt.ctx.manager.color_scheme)
         rt.log_widget("reset_all", reset_all_button)
-        reset_all = self.reset_callback(rt)
+        reset_all = rt.reset_parameter
         reset_all_button.clicked.connect(lambda: reset_all())
         rt.ctx.container.addResetAllTitleWidget(reset_all_button)
 
@@ -971,7 +971,7 @@ class OptionalNestedWidgetCreation(NestedWidgetCreation):
         rt.main_widget.setEnabled(rt.ctx.current_value is not None)
 
     def add_reset_button(self, rt: WidgetCreationRuntime) -> None:
-        self.title_components.reset_all_button.clicked.connect(self.reset_callback(rt))
+        self.title_components.reset_all_button.clicked.connect(rt.reset_parameter)
 
     def connect_structure(self, rt: WidgetCreationRuntime) -> None:
         title = self.title_components
@@ -1016,7 +1016,7 @@ class WidgetCreationRuntime(FieldFeedback, ValueEditing):
             FieldChangeDispatcher.instance().dispatch(event)
 
     def reset_parameter(self) -> None:
-        self.ctx.manager.reset_parameter(self.ctx.param_info.name)
+        self.config.reset_callback(self)()
         self.clear_feedback()
 
     def log_widget(self, stage: str, widget: QWidget | None) -> None:

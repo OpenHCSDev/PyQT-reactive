@@ -283,6 +283,7 @@ class ParameterFormChromeSync:
             nested_manager.chrome_sync.refresh_field_in_tree(field_name)
 
     def refresh_widgets_from_state(self) -> None:
+        """Explicit restore/time-travel replaces drafts; ordinary notifications do not."""
         from pyqt_reactive.protocols.widget_protocols import ValueSettable
 
         manager = self.manager
@@ -291,8 +292,9 @@ class ParameterFormChromeSync:
             if isinstance(widget, ValueSettable):
                 dotted_path = DottedFieldPath(manager.field_id).child(param_name).value
                 if dotted_path in parameters:
+                    self.field_editors[param_name].clear_feedback()
                     value = parameters.get(dotted_path)
-                    manager._widget_service.update_widget_value(widget, value, param_name, False, manager)
+                    manager._widget_service.overwrite_widget_value(widget, value, param_name, False, manager)
 
         for nested_manager in manager.nested_managers.values():
             nested_manager.chrome_sync.refresh_widgets_from_state()
