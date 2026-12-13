@@ -104,7 +104,6 @@ from pyqt_reactive.services.window_snapshot import (
     QtWindowSnapshotService,
 )
 from pyqt_reactive.widgets.shared import (
-    BaseFormDialog,
     BaseManagedWindow,
     ManagedWindowAction,
     ManagedWindowActionCapabilities,
@@ -2755,9 +2754,9 @@ class ManagedWindowActionProvider(UiActionProviderABC):
     def _target_window(
         scope_id: str,
         action: ManagedWindowAction,
-    ) -> BaseFormDialog:
+    ) -> BaseManagedWindow:
         window = WindowManager.get_window(scope_id)
-        if not isinstance(window, BaseFormDialog):
+        if not isinstance(window, BaseManagedWindow):
             raise ValueError(f"Window scope is not a managed form window: {scope_id!r}")
         capabilities = window.managed_window_action_capabilities()
         if not action.is_supported(capabilities):
@@ -2777,9 +2776,9 @@ class ManagedWindowActionProvider(UiActionProviderABC):
 
     @staticmethod
     def _window_supports_action(
-        window: QWidget | None,
+        window: object,
         action: ManagedWindowAction,
     ) -> bool:
-        if not isinstance(window, BaseFormDialog):
+        if not isinstance(window, BaseManagedWindow):
             return False
         return action.is_supported(window.managed_window_action_capabilities())

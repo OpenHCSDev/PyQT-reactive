@@ -83,5 +83,5 @@ def install_global_window_bounds_filter(app: QApplication):
     """Install filter once on QApplication (call early in setup_application)."""
     window_filter = _ClampWindowsFilter(app)
     app.installEventFilter(window_filter)
-    setattr(app, "_openhcs_window_bounds_filter", window_filter)
+    setattr(app, "_window_bounds_filter", window_filter)
     return window_filter

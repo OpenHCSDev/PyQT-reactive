@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from functools import partial
 from typing import Optional
 
 from PySide6.QtWidgets import (
@@ -27,8 +28,12 @@ from pyqt_reactive.services.persistent_system_monitor import (
     PersistentSystemMonitor,
     PersistentSystemMonitorThread,
 )
-from pyqt_reactive.services.system_monitor_actions import SystemMonitorAction
+from pyqt_reactive.services.system_monitor_actions import (
+    SystemMonitorAction,
+    SystemMonitorExtraAction,
+)
 from pyqt_reactive.theming import ColorScheme
+from pyqt_reactive.widgets.shared.button_panel import ButtonPanel
 from pyqt_reactive.widgets.shared.manager_ui_scaffold import create_manager_header
 
 # Lazy import of PyQtGraph to avoid blocking startup. PyQtGraph imports cupy at
@@ -162,8 +167,6 @@ class SystemMonitorWidget(QWidget):
     """
 
     PLOT_LEFT_AXIS_WIDTH = 30
-    
-    BUTTON_CONFIGS = [action.button_config for action in SystemMonitorAction]
     BUTTON_GRID_COLUMNS = 0  # Single row (all buttons next to each other)
     
     # Signals
@@ -176,11 +179,11 @@ class SystemMonitorWidget(QWidget):
     show_global_config = Signal()  # Request to show global config
     show_log_viewer = Signal()  # Request to show log viewer
     show_custom_functions = Signal()  # Request to show custom functions manager
-    show_test_plate_generator = Signal()  # Request to show synthetic plate generator
     
     def __init__(self,
                  color_scheme: Optional[ColorScheme] = None,
                  config: Optional[PerformanceMonitorConfig] = None,
+                 extra_actions: Sequence[SystemMonitorExtraAction] = (),
                  parent=None):
         """
         Initialize the system monitor widget.
@@ -188,9 +191,25 @@ class SystemMonitorWidget(QWidget):
         Args:
             color_scheme: Color scheme for styling (optional, uses default if None)
             config: System monitor configuration (optional, uses default if None)
+            extra_actions: Optional domain-specific buttons appended after the built-in actions
             parent: Parent widget
         """
         super().__init__(parent)
+
+        self._button_configs: list[tuple[str, str, str]] = [
+            action.button_config for action in SystemMonitorAction
+        ]
+        self._action_executors: dict[str, Callable[[], None]] = {
+            action.value: partial(action.invoke, self)
+            for action in SystemMonitorAction
+        }
+        for extra_action in extra_actions:
+            if extra_action.action_id in self._action_executors:
+                raise ValueError(
+                    f"Duplicate system monitor action_id {extra_action.action_id!r}."
+                )
+            self._button_configs.append(extra_action.button_config)
+            self._action_executors[extra_action.action_id] = extra_action.callback
 
         # Initialize configuration
         self.monitor_config = config or PerformanceMonitorConfig()
@@ -489,11 +508,8 @@ class SystemMonitorWidget(QWidget):
 
     def _create_button_panel(self) -> QWidget:
         """Create button panel using reusable ButtonPanel component."""
-        from pyqt_reactive.widgets.shared.button_panel import ButtonPanel
-        from PySide6.QtWidgets import QSizePolicy
-        
         panel = ButtonPanel(
-            button_configs=self.BUTTON_CONFIGS,
+            button_configs=self._button_configs,
             on_action=self.handle_button_action,
             color_scheme=self.color_scheme,
             grid_columns=self.BUTTON_GRID_COLUMNS,
@@ -505,7 +521,7 @@ class SystemMonitorWidget(QWidget):
     
     def handle_button_action(self, action_id: str) -> None:
         """Handle button actions declaratively."""
-        SystemMonitorAction(action_id).invoke(self)
+        self._action_executors[action_id]()
     
     def _force_refresh(self):
         """Force an immediate refresh of system metrics."""

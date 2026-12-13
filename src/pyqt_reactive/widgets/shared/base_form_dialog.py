@@ -381,10 +381,6 @@ class BaseManagedWindow(QDialog, ScopedBorderMixin):
         self.detect_changes()
 
 
-BaseFormDialog = BaseManagedWindow
-"""Alias for backwards compatibility with OpenHCS code."""
-
-
 class ManagedWindowAction(str, Enum):
     """Closed set of agent-visible managed-window actions."""
 
