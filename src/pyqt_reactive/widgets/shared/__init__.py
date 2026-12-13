@@ -39,10 +39,6 @@ _EXPORTS = {
         "pyqt_reactive.widgets.shared.base_form_dialog",
         "BaseManagedWindow",
     ),
-    "BaseFormDialog": (
-        "pyqt_reactive.widgets.shared.base_form_dialog",
-        "BaseFormDialog",
-    ),
     "ManagedStateRestorePolicy": (
         "pyqt_reactive.widgets.shared.base_form_dialog",
         "ManagedStateRestorePolicy",

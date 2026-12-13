@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QLabel, QPushButton
 
 from pyqt_reactive.theming import ColorScheme
 from pyqt_reactive.widgets.shared.base_form_dialog import (
-    BaseFormDialog,
+    BaseManagedWindow,
     ManagedWindowActionCapabilities,
 )
 from pyqt_reactive.widgets.shared.form_window_action_header import (
@@ -23,7 +23,7 @@ from pyqt_reactive.widgets.shared.form_window_action_header import (
 )
 
 
-class CancelSaveWindow(BaseFormDialog):
+class CancelSaveWindow(BaseManagedWindow):
     """The shell every Cancel/Save editor window shares.
 
     It owns the header's commit group (Cancel rejects, Save calls the
