@@ -402,7 +402,7 @@ class ParameterFormManager(
             self._form_build_transaction = (
                 FormBuildTransaction(self)
                 if self._parent_manager is None
-                else self._parent_manager._form_build_transaction
+                else self._parent_manager._form_build_transaction.for_nested_manager(self)
             )
             self.render_enabled_in_header = config.render_enabled_in_header
             self._scope_accent_color = config.scope_accent_color  # Store for widget creation
@@ -1035,7 +1035,7 @@ class ParameterFormManager(
             return
         self._disposed = True
 
-        if self._parent_manager is None:
+        if self._form_build_transaction.root_manager is self:
             self._form_build_transaction.cancel()
 
         from objectstate import ObjectStateRegistry

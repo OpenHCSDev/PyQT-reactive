@@ -472,32 +472,32 @@ class CheckboxGroupAdapter(PlaceholderStateMixin, QGroupBox, ValueGettable, Valu
         Implement ValueSettable ABC.
 
         Args:
-            value: None (placeholder state) or List[Enum] (concrete values)
+            value: None (placeholder state) or a list/tuple of concrete choices.
         """
         if value is None:
             # None means inherit from parent - initialize all checkboxes in placeholder state
             for checkbox in self._checkboxes.values():
                 checkbox.set_value(None)
-        elif isinstance(value, list):
-            # Explicit list - set concrete values
+        elif isinstance(value, (list, tuple)):
+            # Both declared sequence forms project onto the same checkboxes.
+            selected = frozenset(value)
             for enum_value, checkbox in self._checkboxes.items():
-                # Set to True if in list, False if not (both are concrete values)
-                checkbox.set_value(enum_value in value)
+                checkbox.set_value(enum_value in selected)
         else:
             raise TypeError(
-                "CheckboxGroupAdapter values must be list or None, "
+                "CheckboxGroupAdapter values must be list, tuple or None, "
                 f"got {type(value).__name__}."
             )
 
     def set_resolved_value_preview(self, value: Any) -> None:
-        """Preview a resolved enum list while preserving raw placeholder state."""
+        """Preview resolved choices while preserving raw placeholder state."""
         if value is None:
             inherited_values = frozenset()
-        elif isinstance(value, list):
+        elif isinstance(value, (list, tuple)):
             inherited_values = frozenset(value)
         else:
             raise TypeError(
-                "CheckboxGroupAdapter resolved previews must be list or None, "
+                "CheckboxGroupAdapter resolved previews must be list, tuple or None, "
                 f"got {type(value).__name__}."
             )
 
