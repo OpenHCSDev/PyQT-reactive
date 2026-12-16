@@ -42,11 +42,17 @@ from pyqt_reactive.services.field_change_dispatcher import FieldChangeDispatcher
 
 # LiveContextService deleted - functionality moved to ObjectStateRegistry
 from formbridge.services.flag_context_manager import FlagContextManager
-from pyqt_reactive.services.signal_service import SignalService
+from pyqt_reactive.services.signal_service import (
+    connect_all_signals,
+    register_cross_window_signals,
+)
 from pyqt_reactive.services.value_collection_service import ValueCollectionService
 from pyqt_reactive.theming import ColorScheme
 
-from .form_init_service import FormBuildOrchestrator, FormBuildTransaction
+from pyqt_reactive.forms.form_init_service import (
+    FormBuildTransaction,
+    build_form_widgets,
+)
 from formbridge.forms.layout_constants import CURRENT_LAYOUT
 from .parameter_form_chrome_sync import ParameterFormChromeSync
 from .parameter_form_tree_index import ParameterFormTreeIndex
@@ -573,14 +579,14 @@ class ParameterFormManager(
 
             # STEP 7: Connect signals (explicit service)
             with timer("  Connect signals", threshold_ms=1.0):
-                SignalService.connect_all_signals(self)
+                connect_all_signals(self)
 
                 # NOTE: Cross-window registration now handled by CALLER using:
                 #   with SignalService.cross_window_registration(manager):
                 #       dialog.exec()
                 # For backward compatibility during migration, we still register here
                 # TODO: Remove this after all callers are updated to use context manager
-                SignalService.register_cross_window_signals(self)
+                register_cross_window_signals(self)
 
             # Flash animation: Subscribe to resolved value changes (root only)
             # NOTE: _init_visual_update_mixin() is called earlier (before setup_ui)
@@ -692,9 +698,7 @@ class ParameterFormManager(
             content_layout.setSpacing(CURRENT_LAYOUT.content_layout_spacing)
             content_layout.setContentsMargins(*CURRENT_LAYOUT.content_layout_margins)
 
-        # PHASE 2A: Use orchestrator to eliminate async/sync duplication
-        orchestrator = FormBuildOrchestrator()
-        orchestrator.build_widgets(
+        build_form_widgets(
             self,
             content_layout,
             self.form_structure.parameters,

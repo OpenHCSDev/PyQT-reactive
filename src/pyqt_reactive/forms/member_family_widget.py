@@ -14,7 +14,7 @@ from python_introspect import (
 from python_introspect.jsonable import class_tag
 
 from pyqt_reactive.forms.widget_creation_types import WidgetBuildContext
-from pyqt_reactive.forms.widget_dispatcher import WidgetDispatcher
+from pyqt_reactive.forms.widget_operations import WidgetOperations
 from pyqt_reactive.protocols import (
     ChangeSignalEmitter, CurrentValueValidatable, ValueGettable, ValueSettable,
 )
@@ -58,7 +58,7 @@ class MemberConstructionDialog(QDialog):
         try:
             for name, declaration in self._declarations.items():
                 value = self._ctx.manager.service.convert_value_to_type(
-                    WidgetDispatcher.get_value(self._widgets[name]),
+                    WidgetOperations.get_value(self._widgets[name]),
                     declaration.param_type, name,
                 )
                 validate_annotation_value(declaration.param_type, value, path=name)

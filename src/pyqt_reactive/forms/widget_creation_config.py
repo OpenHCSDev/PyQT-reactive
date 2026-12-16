@@ -109,208 +109,20 @@ class EnabledTitleWidgetMoveContext:
     provenance_button: QWidget | None = None
 
 
-class EnabledTitleWidgetMoveAuthority:
-    """Moves an enableable checkbox into the nested config title row."""
-
-    def move(self, request: EnabledTitleWidgetMoveRequest) -> None:
-        context = self.resolve_context(request)
-        self.detach_source_row_widgets(context)
-        self.wrap_checkbox_for_title(context)
-        self.bind_title_toggle(context)
-        self.prepare_reset_button(context)
-        provenance_button = self.create_provenance_button(context)
-        context.provenance_button = provenance_button
-        context.container.addEnableableWidgets(
-            context.title_widget,
-            context.enabled_reset_button,
-            provenance_button,
-        )
-        self.register_title_flash_target(context)
-        self.remove_empty_source_row(context)
-        context.request.nested_manager._enabled_field_styling_service.invalidate_widget_cache(
-            context.request.nested_manager
-        )
-        if isinstance(context.request.parent_manager, ParameterFormManager):
-            context.request.parent_manager._enabled_field_styling_service.invalidate_widget_cache(
-                context.request.parent_manager
-            )
-        logger.debug("🔍 _move_enabled_widget_to_title: COMPLETE")
-
-    def resolve_context(
-        self,
-        request: EnabledTitleWidgetMoveRequest,
-    ) -> EnabledTitleWidgetMoveContext:
-        from pyqt_reactive.widgets.no_scroll_spinbox import NoneAwareCheckBox
-
-        enabled_widget = self.enabled_widget(request)
-        enabled_reset_button = request.nested_manager.reset_buttons.get(
-            request.enabled_field
-        )
-        container = self.groupbox_container(request)
-        source_layout = self.source_layout(enabled_widget)
-        source_row = self.responsive_source_row(enabled_widget)
-        checkbox_widget = None
-        if isinstance(enabled_widget, NoneAwareCheckBox):
-            checkbox_widget = enabled_widget
-
-        logger.debug(
-            "🔍 _move_enabled_widget_to_title: resolved enabled_widget=%s reset=%s",
-            enabled_widget,
-            enabled_reset_button,
-        )
-        return EnabledTitleWidgetMoveContext(
-            request=request,
-            container=container,
-            source_layout=source_layout,
-            source_row=source_row,
-            enabled_widget=enabled_widget,
-            title_widget=enabled_widget,
-            checkbox_widget=checkbox_widget,
-            enabled_reset_button=enabled_reset_button,
-        )
-
-    def enabled_widget(self, request: EnabledTitleWidgetMoveRequest) -> QWidget:
-        if request.enabled_field in request.nested_manager.widgets:
-            return request.nested_manager.widgets[request.enabled_field]
-        raise RuntimeError(
-            f"Enableable field {request.enabled_field!r} is missing from "
-            f"{request.nested_manager.field_id!r} widgets."
-        )
-
-    def groupbox_container(
-        self,
-        request: EnabledTitleWidgetMoveRequest,
-    ) -> GroupBoxWithHelp:
-        from pyqt_reactive.widgets.shared.clickable_help_components import (
-            GroupBoxWithHelp,
-        )
-
-        if isinstance(request.parent_manager, ParameterFormManager):
-            container = request.parent_manager.widgets.get(request.nested_param_name)
-            if isinstance(container, GroupBoxWithHelp):
-                return container
-        if isinstance(request.parent_manager, GroupBoxWithHelp):
-            return request.parent_manager
-        raise RuntimeError(
-            f"Enableable container {request.nested_param_name!r} is not a "
-            "GroupBoxWithHelp."
-        )
-
-    def source_layout(self, enabled_widget: QWidget) -> QLayout:
-        enabled_widget_parent = enabled_widget.parent()
-        if enabled_widget_parent is None:
-            raise RuntimeError("Enableable widget has no parent row.")
-
-        enabled_widget_layout = enabled_widget_parent.layout()
-        if enabled_widget_layout is None:
-            raise RuntimeError("Enableable widget parent has no layout.")
-        return enabled_widget_layout
-
-    @staticmethod
-    def responsive_source_row(
-        enabled_widget: QWidget,
-    ) -> ResponsiveParameterRow | None:
-        """Return the responsive row that currently owns the field widget."""
-
-        ancestor = enabled_widget.parentWidget()
-        while ancestor is not None:
-            if isinstance(ancestor, ResponsiveParameterRow):
-                return ancestor
-            ancestor = ancestor.parentWidget()
-        return None
-
-    def detach_source_row_widgets(self, context: EnabledTitleWidgetMoveContext) -> None:
-        enabled_label = context.request.nested_manager.labels.get(
-            context.request.enabled_field
-        )
-        source_widgets = tuple(
-            widget
-            for widget in (
-                enabled_label,
-                context.enabled_widget,
-                context.enabled_reset_button,
-            )
-            if widget is not None
-        )
-        if context.source_row is not None:
-            context.source_row.release_widgets(*source_widgets)
-        else:
-            for widget in source_widgets:
-                context.source_layout.removeWidget(widget)
-
-        if enabled_label is not None:
-            enabled_label.hide()
-            enabled_label.setParent(None)
-
-    def wrap_checkbox_for_title(self, context: EnabledTitleWidgetMoveContext) -> None:
-        if context.checkbox_widget is None:
-            return
-
-        context.title_widget = self.wrap_checkbox_widget_for_title(
+def move_enabled_widget_to_title(request: EnabledTitleWidgetMoveRequest) -> None:
+    """Move an enableable checkbox into the nested config title row."""
+    context = _resolve_enabled_title_context(request)
+    _detach_source_row_widgets(context)
+    if context.checkbox_widget is not None:
+        context.title_widget = wrap_checkbox_widget_for_title(
             context.checkbox_widget,
             context.request.parent_manager.color_scheme,
         )
-
-    @staticmethod
-    def wrap_checkbox_widget_for_title(
-        checkbox_widget: NoneAwareCheckBox,
-        color_scheme,
-    ) -> QWidget:
-        """Return the standard compact title-row container for an enableable checkbox."""
-
-        from PySide6.QtCore import Qt
-        from PySide6.QtWidgets import QHBoxLayout, QStyle, QWidget
-
-        bg_color = color_scheme.to_hex(color_scheme.button_normal_bg)
-        checkbox_container = QWidget()
-        checkbox_container.setStyleSheet(f"background-color: {bg_color};")
-        indicator_w = checkbox_widget.style().pixelMetric(
-            QStyle.PixelMetric.PM_IndicatorWidth
-        )
-        indicator_h = checkbox_widget.style().pixelMetric(
-            QStyle.PixelMetric.PM_IndicatorHeight
-        )
-        checkbox_container.setFixedSize(indicator_w, indicator_h)
-        layout = QHBoxLayout(checkbox_container)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        checkbox_widget.setStyleSheet("padding: 0px; margin: 0px;")
-        checkbox_widget.setFixedSize(indicator_w, indicator_h)
-        checkbox_widget.setParent(checkbox_container)
-        layout.addWidget(checkbox_widget)
-        return checkbox_container
-
-    def bind_title_toggle(self, context: EnabledTitleWidgetMoveContext) -> None:
-        if context.checkbox_widget is None:
-            return
-
-        self.bind_title_label_to_checkbox(context.container, context.checkbox_widget)
-
-    @staticmethod
-    def bind_title_label_to_checkbox(
-        container: GroupBoxWithHelp,
-        checkbox_widget: NoneAwareCheckBox,
-    ) -> None:
-        """Make an enableable group title click toggle the owning checkbox."""
-
-        from PySide6.QtCore import Qt
-
-        title_label = container._title_label
-
-        def on_title_click(event):
-            checkbox_widget.toggle()
-
-        title_label.mousePressEvent = on_title_click
-        title_label.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    def prepare_reset_button(self, context: EnabledTitleWidgetMoveContext) -> None:
-        if context.enabled_reset_button is None:
-            return
-
+        bind_title_label_to_checkbox(context.container, context.checkbox_widget)
+    if context.enabled_reset_button is not None:
         from formbridge.utils.styling_utils import update_reset_button_styling
 
-        self.prepare_title_reset_button(
+        prepare_title_reset_button(
             context.enabled_reset_button,
             context.request.parent_manager.color_scheme,
         )
@@ -320,125 +132,258 @@ class EnabledTitleWidgetMoveAuthority:
             context.request.nested_manager.field_id,
             context.request.enabled_field,
         )
+    dotted_path = context.request.nested_manager._object_state_path_for_field(
+        context.request.enabled_field
+    ).value
+    provenance_button = create_title_provenance_button(
+        state=context.request.nested_manager.state,
+        dotted_path=dotted_path,
+        color_scheme=context.request.parent_manager.color_scheme,
+    )
+    context.provenance_button = provenance_button
+    context.container.addEnableableWidgets(
+        context.title_widget,
+        context.enabled_reset_button,
+        provenance_button,
+    )
+    context.request.nested_manager.register_field_flash_target(
+        context.request.enabled_field,
+        title_field_flash_target(
+            container=context.container,
+            title_widget=context.title_widget,
+            checkbox_widget=context.checkbox_widget,
+            reset_button=context.enabled_reset_button,
+            provenance_button=context.provenance_button,
+        ),
+    )
+    _remove_empty_source_row(context)
+    context.request.nested_manager._enabled_field_styling_service.invalidate_widget_cache(
+        context.request.nested_manager
+    )
+    if isinstance(context.request.parent_manager, ParameterFormManager):
+        context.request.parent_manager._enabled_field_styling_service.invalidate_widget_cache(
+            context.request.parent_manager
+        )
+    logger.debug("🔍 _move_enabled_widget_to_title: COMPLETE")
 
-    @staticmethod
-    def prepare_title_reset_button(reset_button: QWidget, color_scheme) -> None:
-        """Apply the standard enableable title reset-button styling."""
 
-        ResetButtonStyler.apply(reset_button, color_scheme)
-        reset_button.setFixedSize(CURRENT_LAYOUT.button_height, CURRENT_LAYOUT.button_height)
+def _resolve_enabled_title_context(
+    request: EnabledTitleWidgetMoveRequest,
+) -> EnabledTitleWidgetMoveContext:
+    from pyqt_reactive.widgets.no_scroll_spinbox import NoneAwareCheckBox
+    from pyqt_reactive.widgets.shared.clickable_help_components import (
+        GroupBoxWithHelp,
+    )
 
-    def register_title_flash_target(
-        self,
-        context: EnabledTitleWidgetMoveContext,
-    ) -> None:
-        """Register title-row field chrome as this field's structural flash target."""
+    if request.enabled_field not in request.nested_manager.widgets:
+        raise RuntimeError(
+            f"Enableable field {request.enabled_field!r} is missing from "
+            f"{request.nested_manager.field_id!r} widgets."
+        )
+    enabled_widget = request.nested_manager.widgets[request.enabled_field]
+    enabled_reset_button = request.nested_manager.reset_buttons.get(
+        request.enabled_field
+    )
 
-        context.request.nested_manager.register_field_flash_target(
-            context.request.enabled_field,
-            self.title_field_flash_target(
-                container=context.container,
-                title_widget=context.title_widget,
-                checkbox_widget=context.checkbox_widget,
-                reset_button=context.enabled_reset_button,
-                provenance_button=context.provenance_button,
-            ),
+    container = None
+    if isinstance(request.parent_manager, ParameterFormManager):
+        candidate = request.parent_manager.widgets.get(request.nested_param_name)
+        if isinstance(candidate, GroupBoxWithHelp):
+            container = candidate
+    if container is None and isinstance(request.parent_manager, GroupBoxWithHelp):
+        container = request.parent_manager
+    if container is None:
+        raise RuntimeError(
+            f"Enableable container {request.nested_param_name!r} is not a "
+            "GroupBoxWithHelp."
         )
 
-    @staticmethod
-    def title_field_flash_target(
-        *,
-        container: GroupBoxWithHelp,
-        title_widget: QWidget,
-        checkbox_widget: QWidget | None = None,
-        reset_button: QWidget | None = None,
-        provenance_button: QWidget | None = None,
-    ):
-        """Build the standard structural target for enableable title chrome."""
+    enabled_widget_parent = enabled_widget.parent()
+    if enabled_widget_parent is None:
+        raise RuntimeError("Enableable widget has no parent row.")
+    source_layout = enabled_widget_parent.layout()
+    if source_layout is None:
+        raise RuntimeError("Enableable widget parent has no layout.")
 
-        from PySide6.QtWidgets import QWidget
-        from pyqt_reactive.widgets.structural_table import (
-            StructuralMaskedContainerTarget,
-            StructuralWidgetTarget,
-            StructuralWidgetSetTarget,
-        )
+    source_row: ResponsiveParameterRow | None = None
+    ancestor = enabled_widget.parentWidget()
+    while ancestor is not None:
+        if isinstance(ancestor, ResponsiveParameterRow):
+            source_row = ancestor
+            break
+        ancestor = ancestor.parentWidget()
 
-        chrome_widgets = tuple(
-            widget
-            for widget in (
-                container._title_label,
-                checkbox_widget or title_widget,
-                reset_button,
-                provenance_button,
-            )
-            if isinstance(widget, QWidget)
-        )
-        return StructuralMaskedContainerTarget(
-            container=container,
-            masked_target=StructuralWidgetSetTarget(chrome_widgets),
-            scroll_target=StructuralWidgetTarget(container._title_label),
-        )
+    checkbox_widget = (
+        enabled_widget if isinstance(enabled_widget, NoneAwareCheckBox) else None
+    )
+    logger.debug(
+        "🔍 _move_enabled_widget_to_title: resolved enabled_widget=%s reset=%s",
+        enabled_widget,
+        enabled_reset_button,
+    )
+    return EnabledTitleWidgetMoveContext(
+        request=request,
+        container=container,
+        source_layout=source_layout,
+        source_row=source_row,
+        enabled_widget=enabled_widget,
+        title_widget=enabled_widget,
+        checkbox_widget=checkbox_widget,
+        enabled_reset_button=enabled_reset_button,
+    )
 
-    def create_provenance_button(
-        self,
-        context: EnabledTitleWidgetMoveContext,
-    ) -> ProvenanceButton:
-        dotted_path = context.request.nested_manager._object_state_path_for_field(
-            context.request.enabled_field
-        ).value
-        return self.create_title_provenance_button(
-            state=context.request.nested_manager.state,
-            dotted_path=dotted_path,
-            color_scheme=context.request.parent_manager.color_scheme,
-        )
 
-    @staticmethod
-    def create_title_provenance_button(
-        *,
-        state,
-        dotted_path: str,
-        color_scheme,
-    ) -> ProvenanceButton:
-        """Create the standard provenance button for an enableable title field."""
-
-        from pyqt_reactive.widgets.shared.clickable_help_components import (
-            ProvenanceButton,
+def _detach_source_row_widgets(context: EnabledTitleWidgetMoveContext) -> None:
+    enabled_label = context.request.nested_manager.labels.get(
+        context.request.enabled_field
+    )
+    source_widgets = tuple(
+        widget
+        for widget in (
+            enabled_label,
+            context.enabled_widget,
+            context.enabled_reset_button,
         )
+        if widget is not None
+    )
+    if context.source_row is not None:
+        context.source_row.release_widgets(*source_widgets)
+    else:
+        for widget in source_widgets:
+            context.source_layout.removeWidget(widget)
 
-        provenance_button = ProvenanceButton(
-            text="^",
-            color_scheme=color_scheme,
-        )
-        provenance_button.setMaximumWidth(25)
-        provenance_button.setFixedHeight(CURRENT_LAYOUT.button_height)
-        ResetButtonStyler.apply(
+    if enabled_label is not None:
+        enabled_label.hide()
+        enabled_label.setParent(None)
+
+
+def wrap_checkbox_widget_for_title(
+    checkbox_widget: NoneAwareCheckBox,
+    color_scheme,
+) -> QWidget:
+    """Return the standard compact title-row container for an enableable checkbox."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QHBoxLayout, QStyle, QWidget
+
+    bg_color = color_scheme.to_hex(color_scheme.button_normal_bg)
+    checkbox_container = QWidget()
+    checkbox_container.setStyleSheet(f"background-color: {bg_color};")
+    indicator_w = checkbox_widget.style().pixelMetric(
+        QStyle.PixelMetric.PM_IndicatorWidth
+    )
+    indicator_h = checkbox_widget.style().pixelMetric(
+        QStyle.PixelMetric.PM_IndicatorHeight
+    )
+    checkbox_container.setFixedSize(indicator_w, indicator_h)
+    layout = QHBoxLayout(checkbox_container)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(0)
+    layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    checkbox_widget.setStyleSheet("padding: 0px; margin: 0px;")
+    checkbox_widget.setFixedSize(indicator_w, indicator_h)
+    checkbox_widget.setParent(checkbox_container)
+    layout.addWidget(checkbox_widget)
+    return checkbox_container
+
+
+def bind_title_label_to_checkbox(
+    container: GroupBoxWithHelp,
+    checkbox_widget: NoneAwareCheckBox,
+) -> None:
+    """Make an enableable group title click toggle the owning checkbox."""
+    from PySide6.QtCore import Qt
+
+    title_label = container._title_label
+
+    def on_title_click(event):
+        checkbox_widget.toggle()
+
+    title_label.mousePressEvent = on_title_click
+    title_label.setCursor(Qt.CursorShape.PointingHandCursor)
+
+
+def prepare_title_reset_button(reset_button: QWidget, color_scheme) -> None:
+    """Apply the standard enableable title reset-button styling."""
+    ResetButtonStyler.apply(reset_button, color_scheme)
+    reset_button.setFixedSize(CURRENT_LAYOUT.button_height, CURRENT_LAYOUT.button_height)
+
+
+def title_field_flash_target(
+    *,
+    container: GroupBoxWithHelp,
+    title_widget: QWidget,
+    checkbox_widget: QWidget | None = None,
+    reset_button: QWidget | None = None,
+    provenance_button: QWidget | None = None,
+):
+    """Build the standard structural target for enableable title chrome."""
+    from PySide6.QtWidgets import QWidget
+    from pyqt_reactive.widgets.structural_table import (
+        StructuralMaskedContainerTarget,
+        StructuralWidgetTarget,
+        StructuralWidgetSetTarget,
+    )
+
+    chrome_widgets = tuple(
+        widget
+        for widget in (
+            container._title_label,
+            checkbox_widget or title_widget,
+            reset_button,
             provenance_button,
-            color_scheme,
         )
-        provenance_button.set_provenance_info(state, dotted_path)
-        provenance_button.setVisible(provenance_button._has_provenance())
-        return provenance_button
+        if isinstance(widget, QWidget)
+    )
+    return StructuralMaskedContainerTarget(
+        container=container,
+        masked_target=StructuralWidgetSetTarget(chrome_widgets),
+        scroll_target=StructuralWidgetTarget(container._title_label),
+    )
 
-    def remove_empty_source_row(
-        self,
-        context: EnabledTitleWidgetMoveContext,
-    ) -> None:
-        from PySide6.QtWidgets import QWidget
 
-        if context.source_row is not None:
-            if not context.source_row.is_empty():
-                return
-            context.source_row.hide()
-            context.source_row.setParent(None)
-            context.source_row.deleteLater()
+def create_title_provenance_button(
+    *,
+    state,
+    dotted_path: str,
+    color_scheme,
+) -> ProvenanceButton:
+    """Create the standard provenance button for an enableable title field."""
+    from pyqt_reactive.widgets.shared.clickable_help_components import (
+        ProvenanceButton,
+    )
+
+    provenance_button = ProvenanceButton(
+        text="^",
+        color_scheme=color_scheme,
+    )
+    provenance_button.setMaximumWidth(25)
+    provenance_button.setFixedHeight(CURRENT_LAYOUT.button_height)
+    ResetButtonStyler.apply(
+        provenance_button,
+        color_scheme,
+    )
+    provenance_button.set_provenance_info(state, dotted_path)
+    provenance_button.setVisible(provenance_button._has_provenance())
+    return provenance_button
+
+
+def _remove_empty_source_row(context: EnabledTitleWidgetMoveContext) -> None:
+    from PySide6.QtWidgets import QWidget
+
+    if context.source_row is not None:
+        if not context.source_row.is_empty():
             return
+        context.source_row.hide()
+        context.source_row.setParent(None)
+        context.source_row.deleteLater()
+        return
 
-        if context.source_layout.count() != 0:
-            return
+    if context.source_layout.count() != 0:
+        return
 
-        row_parent = context.source_layout.parent()
-        if isinstance(row_parent, QWidget):
-            row_parent.setParent(None)
+    row_parent = context.source_layout.parent()
+    if isinstance(row_parent, QWidget):
+        row_parent.setParent(None)
 
 
 class WidgetCreationConfig(ABC, metaclass=AutoRegisterMeta):
@@ -600,7 +545,6 @@ class NestedWidgetCreation(WidgetCreationConfig):
         """Create container for NESTED widget type."""
         from pyqt_reactive.widgets.shared.clickable_help_components import GroupBoxWithHelp as GBH
         from pyqt_reactive.theming.color_scheme import ColorScheme as PCS
-        from pyqt_reactive.forms.form_init_service import FormBuildOrchestrator
 
         manager = ctx.manager
         param_info = ctx.param_info
@@ -671,7 +615,7 @@ class NestedWidgetCreation(WidgetCreationConfig):
                 log = logging.getLogger(__name__)
                 log.debug(f"[BUILD_COMPLETE] FIRED for {nested_manager.field_id}, widget_count={len(nested_manager.widgets)}, widgets={list(nested_manager.widgets.keys())}")
 
-                EnabledTitleWidgetMoveAuthority().move(EnabledTitleWidgetMoveRequest(
+                move_enabled_widget_to_title(EnabledTitleWidgetMoveRequest(
                     nested_manager=nested_manager, parent_manager=manager,
                     nested_param_name=param_info.name, enabled_field=enabled_field,
                 ))

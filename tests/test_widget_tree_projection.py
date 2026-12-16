@@ -26,7 +26,7 @@ from pyqt_reactive.services.widget_tree_projection import (
     WidgetActionTargetInvalidError,
     WidgetDescriptor,
     WidgetTreeProjectionPolicy,
-    WidgetTreeProjectionService,
+    project_widget_tree,
 )
 from pyqt_reactive.widgets.shared.list_item_delegate import LAYOUT_ROLE
 from pyqt_reactive.widgets.shared.styled_text_layout import (
@@ -127,7 +127,7 @@ def test_widget_tree_projection_describes_known_widget_families(qapp) -> None:
     root.show()
     qapp.processEvents()
 
-    projection = WidgetTreeProjectionService.project(root)
+    projection = project_widget_tree(root)
     descriptors = _descriptors_by_name(projection.root)
 
     assert projection.root.path == ()
@@ -231,7 +231,7 @@ def test_widget_projector_registry_resolves_qt_mro(qapp) -> None:
     check_box.setObjectName("enabled_box")
     check_box.setChecked(True)
 
-    projection = WidgetTreeProjectionService.project(check_box)
+    projection = project_widget_tree(check_box)
 
     assert projection.root.object_name == "enabled_box"
     assert projection.root.text == "Enabled"
@@ -247,7 +247,7 @@ def test_widget_text_projection_policy_truncates_explicitly(qapp) -> None:
     line_edit = QLineEdit("abcdefghijklmnopqrstuvwxyz")
     policy = WidgetTreeProjectionPolicy(maximum_text_length=10, truncation_suffix="...")
 
-    projection = WidgetTreeProjectionService.project(line_edit, policy=policy)
+    projection = project_widget_tree(line_edit, policy=policy)
 
     assert projection.root.text == "abcdefg..."
     assert projection.root.text_truncated
@@ -257,7 +257,7 @@ def test_widget_tree_node_bound_stops_live_projection(qapp) -> None:
     root = QWidget()
     labels = tuple(_ProjectionCountingLabel(str(index), root) for index in range(6))
 
-    projection = WidgetTreeProjectionService.project(
+    projection = project_widget_tree(
         root,
         policy=WidgetTreeProjectionPolicy(maximum_nodes=3),
     )
@@ -278,7 +278,7 @@ def test_bounded_widget_tree_projects_visible_siblings_before_hidden_siblings(
     hidden.hide()
     qapp.processEvents()
 
-    projection = WidgetTreeProjectionService.project(
+    projection = project_widget_tree(
         root,
         policy=WidgetTreeProjectionPolicy(maximum_nodes=2),
     )
@@ -296,7 +296,7 @@ def test_widget_tree_depth_bound_stops_live_projection(qapp) -> None:
     branch = QWidget(root)
     leaf = _ProjectionCountingLabel("unvisited", branch)
 
-    projection = WidgetTreeProjectionService.project(
+    projection = project_widget_tree(
         root,
         policy=WidgetTreeProjectionPolicy(maximum_depth=1),
     )
@@ -312,7 +312,7 @@ def test_default_widget_tree_policy_projects_the_complete_tree(qapp) -> None:
     root = QWidget()
     labels = tuple(_ProjectionCountingLabel(str(index), root) for index in range(6))
 
-    projection = WidgetTreeProjectionService.project(root)
+    projection = project_widget_tree(root)
 
     assert projection.widget_count == 7
     assert not projection.truncated
@@ -343,7 +343,7 @@ def test_widget_tree_projection_includes_item_view_model_rows(qapp) -> None:
     tree.show()
     qapp.processEvents()
 
-    projection = WidgetTreeProjectionService.project(tree)
+    projection = project_widget_tree(tree)
 
     assert projection.root.class_name == "QTreeWidget"
     assert projection.root.item_count == 1
@@ -366,7 +366,7 @@ def test_item_model_bound_marks_the_tree_projection_truncated(qapp) -> None:
         tuple(QTreeWidgetItem((name,)) for name in ("load", "segment", "measure"))
     )
 
-    projection = WidgetTreeProjectionService.project(
+    projection = project_widget_tree(
         tree,
         policy=WidgetTreeProjectionPolicy(maximum_item_model_nodes=1),
     )
@@ -383,7 +383,7 @@ def test_widget_tree_projection_handles_list_models_without_public_column_count(
     combo.setObjectName("function_selector")
     combo.setModel(QStringListModel(["load_image", "segment_cells"]))
 
-    projection = WidgetTreeProjectionService.project(combo)
+    projection = project_widget_tree(combo)
 
     model_rows = _descriptors_by_class(projection.root, "QModelIndex")
     assert [row.text for row in model_rows] == ["load_image", "segment_cells"]
@@ -405,7 +405,7 @@ def test_widget_tree_projection_uses_structured_list_item_layout(qapp) -> None:
     item_list.show()
     qapp.processEvents()
 
-    projection = WidgetTreeProjectionService.project(item_list)
+    projection = project_widget_tree(item_list)
 
     model_rows = _descriptors_by_class(projection.root, "QModelIndex")
     assert [row.text for row in model_rows] == [

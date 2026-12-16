@@ -426,13 +426,13 @@ def test_each_visual_preview_line_has_graphical_guide_and_hanging_gutter(qapp):
 def test_structural_action_projects_and_toggles_same_row_authority(qtbot, preview_list):
     from pyqt_reactive.services.widget_tree_projection import (
         WidgetActionKind,
-        WidgetTreeProjectionService,
+        project_widget_tree,
     )
 
     view = preview_list
     first, second = add_row(view), add_row(view)
     view.doItemsLayout()
-    projection = WidgetTreeProjectionService.project(view)
+    projection = project_widget_tree(view)
 
     def rows(descriptor):
         yield descriptor

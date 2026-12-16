@@ -356,7 +356,7 @@ class FormBuildTransaction:
             self._schedule_finalization_if_complete()
             return
         try:
-            FormBuildOrchestrator()._execute_post_build_sequence(self.root_manager)
+            _execute_post_build_sequence(self.root_manager)
         except Exception as error:
             logger.exception("Form generation finalization failed.")
             self.fail(error)
@@ -593,137 +593,120 @@ INITIALIZATION_SERVICES.install_generated_services(globals())
 # Form Build Orchestrator
 # ============================================================================
 
-class FormBuildOrchestrator:
-    """Orchestrate a root transaction's progressive widget construction."""
+def build_form_widgets(
+    manager,
+    content_layout: QVBoxLayout,
+    param_infos: ParameterInfoSequence,
+) -> None:
+    """Register and build one manager within its root transaction."""
+    transaction = manager._form_build_transaction
+    transaction.begin_registration()
+    try:
+        sync_count = transaction.claim_initial_sync_widgets(len(param_infos))
+        sync_params = param_infos[:sync_count]
+        async_params = param_infos[sync_count:]
+        logger.debug(
+            "[BUILD_WIDGETS] field_id=%s sync_count=%s async_count=%s "
+            "param_count=%s manager_seq=%s",
+            manager.field_id,
+            len(sync_params),
+            len(async_params),
+            len(param_infos),
+            manager._pfm_seq,
+        )
 
-    @staticmethod
-    def is_root_manager(manager) -> bool:
-        return manager._parent_manager is None
-
-    @staticmethod
-    def is_nested_manager(manager) -> bool:
-        return manager._parent_manager is not None
-
-    def build_widgets(
-        self,
-        manager,
-        content_layout: QVBoxLayout,
-        param_infos: ParameterInfoSequence,
-    ) -> None:
-        """Register and build one manager within its root transaction."""
-        pass  # timer decorator - optional
-
-        transaction = manager._form_build_transaction
-        transaction.begin_registration()
-        try:
-            sync_count = transaction.claim_initial_sync_widgets(len(param_infos))
-            sync_params = param_infos[:sync_count]
-            async_params = param_infos[sync_count:]
-            logger.debug(
-                "[BUILD_WIDGETS] field_id=%s sync_count=%s async_count=%s "
-                "param_count=%s manager_seq=%s",
-                manager.field_id,
-                len(sync_params),
-                len(async_params),
-                len(param_infos),
-                manager._pfm_seq,
+        if sync_params:
+            with timer(
+                f"        Create {len(sync_params)} initial widgets (sync)",
+                threshold_ms=5.0,
+            ):
+                for param_info in sync_params:
+                    logger.debug(
+                        "[BUILD_WIDGETS_ASYNC] phase=sync field_id=%s "
+                        "param=%s manager_seq=%s",
+                        manager.field_id,
+                        param_info.name,
+                        manager._pfm_seq,
+                    )
+                    widget = manager._create_widget_for_param(param_info)
+                    content_layout.addWidget(widget)
+            manager.chrome_sync.fields_materialized(
+                param_info.name for param_info in sync_params
             )
 
-            if sync_params:
-                with timer(
-                    f"        Create {len(sync_params)} initial widgets (sync)",
-                    threshold_ms=5.0,
-                ):
-                    for param_info in sync_params:
-                        logger.debug(
-                            "[BUILD_WIDGETS_ASYNC] phase=sync field_id=%s "
-                            "param=%s manager_seq=%s",
-                            manager.field_id,
-                            param_info.name,
-                            manager._pfm_seq,
-                        )
-                        widget = manager._create_widget_for_param(param_info)
-                        content_layout.addWidget(widget)
-                manager.chrome_sync.fields_materialized(
-                    param_info.name for param_info in sync_params
-                )
-
-            def on_batch_complete(batch_widgets):
-                logger.debug(
-                    "[BATCH_COMPLETE] field_id=%s batch_widgets=%s manager_seq=%s",
-                    manager.field_id,
-                    len(batch_widgets),
-                    manager._pfm_seq,
-                )
-                manager.chrome_sync.fields_materialized(
-                    param_name for param_name, _widget in batch_widgets
-                )
-
-            if async_params:
-                transaction.enqueue_async_manager(
-                    manager,
-                    content_layout,
-                    async_params,
-                    on_batch_complete=on_batch_complete,
-                )
-        except Exception as error:
-            transaction.fail(error)
-            raise
-        finally:
-            transaction.finish_registration(manager)
-
-    def _execute_post_build_sequence(self, manager) -> None:
-        """Finalize one complete root form generation exactly once."""
-        pass  # timer decorator - optional
-
-        if manager._form_build_transaction.root_manager is not manager:
-            raise ValueError("Form generation finalization requires the transaction root.")
-
-        managers = tuple(self._walk_managers(manager))
-
-        with timer("  Apply styling callbacks", threshold_ms=5.0):
-            for form_manager in managers:
-                self._apply_callbacks(form_manager._on_build_complete_callbacks)
-
-        with timer("  Complete placeholder refresh", threshold_ms=10.0):
+        def on_batch_complete(batch_widgets):
             logger.debug(
-                "[POST_BUILD] ROOT refresh_with_live_context field_id=%s manager_seq=%s",
+                "[BATCH_COMPLETE] field_id=%s batch_widgets=%s manager_seq=%s",
                 manager.field_id,
+                len(batch_widgets),
                 manager._pfm_seq,
             )
-            manager._parameter_ops_service.refresh_with_live_context(manager)
+            manager.chrome_sync.fields_materialized(
+                param_name for param_name, _widget in batch_widgets
+            )
 
-        with timer("  Apply post-placeholder callbacks", threshold_ms=5.0):
-            for form_manager in managers:
-                self._apply_callbacks(
-                    form_manager._on_placeholder_refresh_complete_callbacks
-                )
+        if async_params:
+            transaction.enqueue_async_manager(
+                manager,
+                content_layout,
+                async_params,
+                on_batch_complete=on_batch_complete,
+            )
+    except Exception as error:
+        transaction.fail(error)
+        raise
+    finally:
+        transaction.finish_registration(manager)
 
-        # Initialize semantic indicators for all labels and compound widgets
-        # based on current state. This handles forms that open with pre-existing
-        # dirty fields or signature-default overrides.
-        with timer("  Initialize semantic indicators", threshold_ms=5.0):
-            self._initialize_semantic_indicators(manager)
 
-    @classmethod
-    def _walk_managers(cls, manager):
-        yield manager
-        for nested_manager in manager.nested_managers.values():
-            yield from cls._walk_managers(nested_manager)
+def _execute_post_build_sequence(manager) -> None:
+    """Finalize one complete root form generation exactly once."""
+    if manager._form_build_transaction.root_manager is not manager:
+        raise ValueError("Form generation finalization requires the transaction root.")
 
-    def _initialize_semantic_indicators(self, manager) -> None:
-        """Initialize dirty/default chrome in manager and nested managers."""
-        if not manager.state.dirty_fields and not manager.state.signature_diff_fields:
-            return
-        for param_name in manager.labels:
-            manager.chrome_sync.update_label_styling(param_name)
-        for param_name in manager.widgets:
-            manager.chrome_sync.update_label_styling(param_name)
-        for nested_manager in manager.nested_managers.values():
-            self._initialize_semantic_indicators(nested_manager)
+    managers = tuple(_walk_managers(manager))
 
-    @staticmethod
-    def _apply_callbacks(callback_list: List[Callable]) -> None:
-        for callback in callback_list:
-            callback()
-        callback_list.clear()
+    with timer("  Apply styling callbacks", threshold_ms=5.0):
+        for form_manager in managers:
+            _apply_callbacks(form_manager._on_build_complete_callbacks)
+
+    with timer("  Complete placeholder refresh", threshold_ms=10.0):
+        logger.debug(
+            "[POST_BUILD] ROOT refresh_with_live_context field_id=%s manager_seq=%s",
+            manager.field_id,
+            manager._pfm_seq,
+        )
+        manager._parameter_ops_service.refresh_with_live_context(manager)
+
+    with timer("  Apply post-placeholder callbacks", threshold_ms=5.0):
+        for form_manager in managers:
+            _apply_callbacks(
+                form_manager._on_placeholder_refresh_complete_callbacks
+            )
+
+    with timer("  Initialize semantic indicators", threshold_ms=5.0):
+        _initialize_semantic_indicators(manager)
+
+
+def _walk_managers(manager):
+    yield manager
+    for nested_manager in manager.nested_managers.values():
+        yield from _walk_managers(nested_manager)
+
+
+def _initialize_semantic_indicators(manager) -> None:
+    """Initialize dirty/default chrome in manager and nested managers."""
+    if not manager.state.dirty_fields and not manager.state.signature_diff_fields:
+        return
+    for param_name in manager.labels:
+        manager.chrome_sync.update_label_styling(param_name)
+    for param_name in manager.widgets:
+        manager.chrome_sync.update_label_styling(param_name)
+    for nested_manager in manager.nested_managers.values():
+        _initialize_semantic_indicators(nested_manager)
+
+
+def _apply_callbacks(callback_list: List[Callable]) -> None:
+    for callback in callback_list:
+        callback()
+    callback_list.clear()

@@ -145,7 +145,7 @@ class InlineDataclassFormContext:
             RawResolvedValueSettable,
             ValueSettable,
         )
-        from pyqt_reactive.services.signal_service import SignalService
+        from pyqt_reactive.services.signal_service import block_signals
 
         owner_widget = self.manager.widgets.get(self.local_owner_path.value)
         if owner_widget is None:
@@ -155,7 +155,7 @@ class InlineDataclassFormContext:
             )
 
         resolved_value = self.state.get_resolved_value(self.owner_path.value)
-        with SignalService.block_signals(owner_widget):
+        with block_signals(owner_widget):
             if isinstance(owner_widget, RawResolvedValueSettable):
                 owner_widget.set_raw_value_with_resolved_preview(
                     raw_value,

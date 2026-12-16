@@ -623,7 +623,7 @@ class QAbstractItemViewDescriptorProjector(WidgetDescriptorProjector):
         current_row = current_index.row() if current_index.isValid() else None
         current_text = None
         if current_index.isValid():
-            current_text = WidgetTreeProjectionService._model_index_display_text(current_index)
+            current_text = _model_index_display_text(current_index)
             if current_text == "":
                 current_text = None
 
@@ -818,426 +818,414 @@ DEFAULT_WIDGET_DESCRIPTOR_PROJECTOR_REGISTRY = (
 )
 
 
-class WidgetTreeProjectionService:
+def project_widget_tree(
+    root: QWidget,
+    *,
+    registry: WidgetDescriptorProjectorRegistry = (
+        DEFAULT_WIDGET_DESCRIPTOR_PROJECTOR_REGISTRY
+    ),
+    policy: WidgetTreeProjectionPolicy = DEFAULT_WIDGET_TREE_PROJECTION_POLICY,
+) -> WidgetTreeProjection:
     """Project a QWidget subtree into stable, OpenHCS-agnostic descriptors."""
+    state = _WidgetTreeProjectionState(policy)
+    if not state.consume_node(()):
+        raise WidgetProjectionError("Projection policy excluded the root widget")
+    root_descriptor = _project_widget(
+        widget=root,
+        path=(),
+        child_index=None,
+        registry=registry,
+        policy=policy,
+        state=state,
+    )
+    return WidgetTreeProjection(
+        root=root_descriptor,
+        widget_count=state.projected_nodes,
+        actionable_count=_count_actionable_widgets(root_descriptor),
+        truncated=state.truncated,
+    )
 
-    @classmethod
-    def project(
-        cls,
-        root: QWidget,
-        *,
-        registry: WidgetDescriptorProjectorRegistry = (
-            DEFAULT_WIDGET_DESCRIPTOR_PROJECTOR_REGISTRY
-        ),
-        policy: WidgetTreeProjectionPolicy = DEFAULT_WIDGET_TREE_PROJECTION_POLICY,
-    ) -> WidgetTreeProjection:
-        state = _WidgetTreeProjectionState(policy)
-        if not state.consume_node(()):
-            raise WidgetProjectionError("Projection policy excluded the root widget")
-        root_descriptor = cls._project_widget(
-            widget=root,
-            path=(),
-            child_index=None,
-            registry=registry,
-            policy=policy,
-            state=state,
-        )
-        return WidgetTreeProjection(
-            root=root_descriptor,
-            widget_count=state.projected_nodes,
-            actionable_count=cls._count_actionable_widgets(root_descriptor),
-            truncated=state.truncated,
-        )
 
-    @classmethod
-    def _project_widget(
-        cls,
-        *,
-        widget: QWidget,
-        path: WidgetPath,
-        child_index: int | None,
-        registry: WidgetDescriptorProjectorRegistry,
-        policy: WidgetTreeProjectionPolicy,
-        state: _WidgetTreeProjectionState,
-    ) -> WidgetDescriptor:
-        projector = registry.projector_for(widget)
-        fields = projector.project(widget, policy)
-        children = cls._project_children(
-            widget=widget,
-            path=path,
-            registry=registry,
-            policy=policy,
-            state=state,
-        )
-        return WidgetDescriptor(
-            path=path,
-            path_id=cls._path_id(path),
-            child_index=child_index,
-            class_name=type(widget).__name__,
-            object_name=widget.objectName(),
-            visible=widget.isVisible(),
-            enabled=widget.isEnabled(),
-            geometry=WidgetRect.from_qrect(widget.geometry()),
-            global_geometry=WidgetRect.from_qrect(cls._global_rect(widget)),
-            tool_tip=widget.toolTip(),
-            status_tip=widget.statusTip(),
-            whats_this=widget.whatsThis(),
-            window_title=widget.windowTitle(),
-            accessible_name=widget.accessibleName(),
-            accessible_description=widget.accessibleDescription(),
-            text=fields.text,
-            text_truncated=fields.text_truncated,
-            title=fields.title,
-            action_kinds=fields.action_kinds,
-            clickable=fields.clickable,
-            actionable=fields.actionable,
-            checkable=fields.checkable,
-            checked=fields.checked,
-            current_index=fields.current_index,
-            current_text=fields.current_text,
-            item_count=fields.item_count,
-            item_texts=fields.item_texts,
-            children=children,
-        )
+def _project_widget(
+    *,
+    widget: QWidget,
+    path: WidgetPath,
+    child_index: int | None,
+    registry: WidgetDescriptorProjectorRegistry,
+    policy: WidgetTreeProjectionPolicy,
+    state: _WidgetTreeProjectionState,
+) -> WidgetDescriptor:
+    projector = registry.projector_for(widget)
+    fields = projector.project(widget, policy)
+    children = _project_children(
+        widget=widget,
+        path=path,
+        registry=registry,
+        policy=policy,
+        state=state,
+    )
+    return WidgetDescriptor(
+        path=path,
+        path_id=_path_id(path),
+        child_index=child_index,
+        class_name=type(widget).__name__,
+        object_name=widget.objectName(),
+        visible=widget.isVisible(),
+        enabled=widget.isEnabled(),
+        geometry=WidgetRect.from_qrect(widget.geometry()),
+        global_geometry=WidgetRect.from_qrect(_global_rect(widget)),
+        tool_tip=widget.toolTip(),
+        status_tip=widget.statusTip(),
+        whats_this=widget.whatsThis(),
+        window_title=widget.windowTitle(),
+        accessible_name=widget.accessibleName(),
+        accessible_description=widget.accessibleDescription(),
+        text=fields.text,
+        text_truncated=fields.text_truncated,
+        title=fields.title,
+        action_kinds=fields.action_kinds,
+        clickable=fields.clickable,
+        actionable=fields.actionable,
+        checkable=fields.checkable,
+        checked=fields.checked,
+        current_index=fields.current_index,
+        current_text=fields.current_text,
+        item_count=fields.item_count,
+        item_texts=fields.item_texts,
+        children=children,
+    )
 
-    @classmethod
-    def _project_children(
-        cls,
-        *,
-        widget: QWidget,
-        path: WidgetPath,
-        registry: WidgetDescriptorProjectorRegistry,
-        policy: WidgetTreeProjectionPolicy,
-        state: _WidgetTreeProjectionState,
-    ) -> tuple[WidgetDescriptor, ...]:
-        child_widgets = widget.findChildren(
-            QWidget,
-            options=Qt.FindChildOption.FindDirectChildrenOnly,
-        )
-        descriptors: list[WidgetDescriptor] = []
-        indexed_child_widgets = sorted(
-            enumerate(child_widgets),
-            key=lambda indexed_widget: not indexed_widget[1].isVisible(),
-        )
-        for child_index, child_widget in indexed_child_widgets:
-            child_path = (*path, child_index)
-            if not state.consume_node(child_path):
-                break
-            descriptors.append(
-                cls._project_widget(
-                    widget=child_widget,
-                    path=child_path,
-                    child_index=child_index,
-                    registry=registry,
-                    policy=policy,
-                    state=state,
-                )
+
+def _project_children(
+    *,
+    widget: QWidget,
+    path: WidgetPath,
+    registry: WidgetDescriptorProjectorRegistry,
+    policy: WidgetTreeProjectionPolicy,
+    state: _WidgetTreeProjectionState,
+) -> tuple[WidgetDescriptor, ...]:
+    child_widgets = widget.findChildren(
+        QWidget,
+        options=Qt.FindChildOption.FindDirectChildrenOnly,
+    )
+    descriptors: list[WidgetDescriptor] = []
+    indexed_child_widgets = sorted(
+        enumerate(child_widgets),
+        key=lambda indexed_widget: not indexed_widget[1].isVisible(),
+    )
+    for child_index, child_widget in indexed_child_widgets:
+        child_path = (*path, child_index)
+        if not state.consume_node(child_path):
+            break
+        descriptors.append(
+            _project_widget(
+                widget=child_widget,
+                path=child_path,
+                child_index=child_index,
+                registry=registry,
+                policy=policy,
+                state=state,
             )
-        item_descriptors = cls._project_item_view_children(
-            widget=widget,
-            path=path,
-            child_index_offset=len(child_widgets),
-            policy=policy,
-            projection_state=state,
         )
-        descriptors.extend(item_descriptors)
-        return tuple(descriptors)
+    item_descriptors = _project_item_view_children(
+        widget=widget,
+        path=path,
+        child_index_offset=len(child_widgets),
+        policy=policy,
+        projection_state=state,
+    )
+    descriptors.extend(item_descriptors)
+    return tuple(descriptors)
 
-    @classmethod
-    def _project_item_view_children(
-        cls,
-        *,
-        widget: QWidget,
-        path: WidgetPath,
-        child_index_offset: int,
-        policy: WidgetTreeProjectionPolicy,
-        projection_state: _WidgetTreeProjectionState,
-    ) -> tuple[WidgetDescriptor, ...]:
-        if not isinstance(widget, QAbstractItemView):
-            return ()
-        if isinstance(widget, QHeaderView):
-            return ()
-        model = widget.model()
-        if model is None:
-            return ()
 
-        state = _ItemModelProjectionState(policy.maximum_item_model_nodes)
-        return tuple(
-            cls._project_model_rows(
-                view=widget,
+def _project_item_view_children(
+    *,
+    widget: QWidget,
+    path: WidgetPath,
+    child_index_offset: int,
+    policy: WidgetTreeProjectionPolicy,
+    projection_state: _WidgetTreeProjectionState,
+) -> tuple[WidgetDescriptor, ...]:
+    if not isinstance(widget, QAbstractItemView):
+        return ()
+    if isinstance(widget, QHeaderView):
+        return ()
+    model = widget.model()
+    if model is None:
+        return ()
+
+    state = _ItemModelProjectionState(policy.maximum_item_model_nodes)
+    return tuple(
+        _project_model_rows(
+            view=widget,
+            model=model,
+            parent_index=widget.rootIndex(),
+            path=path,
+            child_index_offset=child_index_offset,
+            state=state,
+            policy=policy,
+            projection_state=projection_state,
+        )
+    )
+
+
+def _project_model_rows(
+    *,
+    view: QAbstractItemView,
+    model: QAbstractItemModel,
+    parent_index: QModelIndex,
+    path: WidgetPath,
+    child_index_offset: int = 0,
+    state: _ItemModelProjectionState,
+    policy: WidgetTreeProjectionPolicy,
+    projection_state: _WidgetTreeProjectionState,
+) -> tuple[WidgetDescriptor, ...]:
+    descriptors: list[WidgetDescriptor] = []
+    for row in range(model.rowCount(parent_index)):
+        synthetic_child_index = child_index_offset + row
+        child_path = (*path, synthetic_child_index)
+        index = model.index(row, 0, parent_index)
+        if not index.isValid():
+            continue
+        if not state.consume_node():
+            projection_state.truncated = True
+            if state.consume_truncation_report() and projection_state.consume_node(child_path):
+                descriptors.append(
+                    _model_truncation_descriptor(
+                        view=view,
+                        path=child_path,
+                        child_index=synthetic_child_index,
+                        state=state,
+                        policy=policy,
+                    )
+                )
+            break
+
+        if not projection_state.consume_node(child_path):
+            break
+        descriptors.append(
+            _model_index_descriptor(
+                view=view,
                 model=model,
-                parent_index=widget.rootIndex(),
-                path=path,
-                child_index_offset=child_index_offset,
+                index=index,
+                path=child_path,
+                child_index=synthetic_child_index,
                 state=state,
                 policy=policy,
                 projection_state=projection_state,
             )
         )
 
-    @classmethod
-    def _project_model_rows(
-        cls,
-        *,
-        view: QAbstractItemView,
-        model: QAbstractItemModel,
-        parent_index: QModelIndex,
-        path: WidgetPath,
-        child_index_offset: int = 0,
-        state: _ItemModelProjectionState,
-        policy: WidgetTreeProjectionPolicy,
-        projection_state: _WidgetTreeProjectionState,
-    ) -> tuple[WidgetDescriptor, ...]:
-        descriptors: list[WidgetDescriptor] = []
-        for row in range(model.rowCount(parent_index)):
-            synthetic_child_index = child_index_offset + row
-            child_path = (*path, synthetic_child_index)
-            index = model.index(row, 0, parent_index)
-            if not index.isValid():
-                continue
-            if not state.consume_node():
-                projection_state.truncated = True
-                if state.consume_truncation_report() and projection_state.consume_node(child_path):
-                    descriptors.append(
-                        cls._model_truncation_descriptor(
-                            view=view,
-                            path=child_path,
-                            child_index=synthetic_child_index,
-                            state=state,
-                            policy=policy,
-                        )
-                    )
-                break
+        if state.truncation_reported:
+            break
+    return tuple(descriptors)
 
-            if not projection_state.consume_node(child_path):
-                break
-            descriptors.append(
-                cls._model_index_descriptor(
-                    view=view,
-                    model=model,
-                    index=index,
-                    path=child_path,
-                    child_index=synthetic_child_index,
-                    state=state,
-                    policy=policy,
-                    projection_state=projection_state,
-                )
-            )
 
-            if state.truncation_reported:
-                break
-        return tuple(descriptors)
+def _model_index_descriptor(
+    *,
+    view: QAbstractItemView,
+    model: QAbstractItemModel,
+    index: QModelIndex,
+    path: WidgetPath,
+    child_index: int,
+    state: _ItemModelProjectionState,
+    policy: WidgetTreeProjectionPolicy,
+    projection_state: _WidgetTreeProjectionState,
+) -> WidgetDescriptor:
+    text_projection = policy.project_text(_model_index_text(model, index))
+    rect = _model_index_visual_rect(view, index)
+    index_enabled = view.isEnabled() and _model_index_enabled(model, index)
+    index_selectable = _model_index_selectable(model, index)
+    index_visible = _model_index_visible(view, index)
+    index_actionable = index_visible and index_enabled and index_selectable
+    child_descriptors = _project_model_rows(
+        view=view,
+        model=model,
+        parent_index=index,
+        path=path,
+        child_index_offset=0,
+        state=state,
+        policy=policy,
+        projection_state=projection_state,
+    )
+    return WidgetDescriptor(
+        path=path,
+        path_id=_path_id(path),
+        child_index=child_index,
+        class_name=type(index).__name__,
+        object_name="",
+        accessible_name="",
+        accessible_description="",
+        visible=index_visible,
+        enabled=index_enabled,
+        geometry=WidgetRect.from_qrect(rect),
+        global_geometry=WidgetRect.from_qrect(_model_index_global_rect(view, rect)),
+        tool_tip=_model_index_role_text(index, Qt.ItemDataRole.ToolTipRole),
+        status_tip=_model_index_role_text(index, Qt.ItemDataRole.StatusTipRole),
+        whats_this=_model_index_role_text(index, Qt.ItemDataRole.WhatsThisRole),
+        window_title="",
+        text=text_projection.value,
+        text_truncated=text_projection.truncated,
+        title=None,
+        action_kinds=tuple(
+            kind
+            for kind in WidgetActionKind
+            if kind.item_action is not None and kind.item_action.available(view, index)
+        ),
+        clickable=index_actionable,
+        actionable=index_actionable,
+        checkable=None,
+        checked=None,
+        current_index=index.row(),
+        current_text=text_projection.value,
+        item_count=model.rowCount(index),
+        children=child_descriptors,
+    )
 
-    @classmethod
-    def _model_index_descriptor(
-        cls,
-        *,
-        view: QAbstractItemView,
-        model: QAbstractItemModel,
-        index: QModelIndex,
-        path: WidgetPath,
-        child_index: int,
-        state: _ItemModelProjectionState,
-        policy: WidgetTreeProjectionPolicy,
-        projection_state: _WidgetTreeProjectionState,
-    ) -> WidgetDescriptor:
-        text_projection = policy.project_text(cls._model_index_text(model, index))
-        rect = cls._model_index_visual_rect(view, index)
-        index_enabled = view.isEnabled() and cls._model_index_enabled(model, index)
-        index_selectable = cls._model_index_selectable(model, index)
-        index_visible = cls._model_index_visible(view, index)
-        index_actionable = index_visible and index_enabled and index_selectable
-        child_descriptors = cls._project_model_rows(
-            view=view,
-            model=model,
-            parent_index=index,
-            path=path,
-            child_index_offset=0,
-            state=state,
-            policy=policy,
-            projection_state=projection_state,
-        )
-        return WidgetDescriptor(
-            path=path,
-            path_id=cls._path_id(path),
-            child_index=child_index,
-            class_name=type(index).__name__,
-            object_name="",
-            accessible_name="",
-            accessible_description="",
-            visible=index_visible,
-            enabled=index_enabled,
-            geometry=WidgetRect.from_qrect(rect),
-            global_geometry=WidgetRect.from_qrect(cls._model_index_global_rect(view, rect)),
-            tool_tip=cls._model_index_role_text(index, Qt.ItemDataRole.ToolTipRole),
-            status_tip=cls._model_index_role_text(index, Qt.ItemDataRole.StatusTipRole),
-            whats_this=cls._model_index_role_text(index, Qt.ItemDataRole.WhatsThisRole),
-            window_title="",
-            text=text_projection.value,
-            text_truncated=text_projection.truncated,
-            title=None,
-            action_kinds=tuple(
-                kind
-                for kind in WidgetActionKind
-                if kind.item_action is not None and kind.item_action.available(view, index)
-            ),
-            clickable=index_actionable,
-            actionable=index_actionable,
-            checkable=None,
-            checked=None,
-            current_index=index.row(),
-            current_text=text_projection.value,
-            item_count=model.rowCount(index),
-            children=child_descriptors,
-        )
 
-    @classmethod
-    def _model_truncation_descriptor(
-        cls,
-        *,
-        view: QAbstractItemView,
-        path: WidgetPath,
-        child_index: int,
-        state: _ItemModelProjectionState,
-        policy: WidgetTreeProjectionPolicy,
-    ) -> WidgetDescriptor:
-        text_projection = policy.project_text(
-            f"item model truncated after {state.projected_nodes} rows"
-        )
-        return WidgetDescriptor(
-            path=path,
-            path_id=cls._path_id(path),
-            child_index=child_index,
-            class_name="QModelIndexLimit",
-            object_name="",
-            accessible_name="",
-            accessible_description="",
-            visible=view.isVisible(),
-            enabled=False,
-            geometry=WidgetRect.from_qrect(QRect()),
-            global_geometry=WidgetRect.from_qrect(QRect()),
-            tool_tip="",
-            status_tip="",
-            whats_this="",
-            window_title="",
-            text=text_projection.value,
-            text_truncated=text_projection.truncated,
-            title=None,
-            action_kinds=(),
-            clickable=False,
-            actionable=False,
-            checkable=None,
-            checked=None,
-            current_index=None,
-            current_text=None,
-            item_count=None,
-            children=(),
-        )
+def _model_truncation_descriptor(
+    *,
+    view: QAbstractItemView,
+    path: WidgetPath,
+    child_index: int,
+    state: _ItemModelProjectionState,
+    policy: WidgetTreeProjectionPolicy,
+) -> WidgetDescriptor:
+    text_projection = policy.project_text(
+        f"item model truncated after {state.projected_nodes} rows"
+    )
+    return WidgetDescriptor(
+        path=path,
+        path_id=_path_id(path),
+        child_index=child_index,
+        class_name="QModelIndexLimit",
+        object_name="",
+        accessible_name="",
+        accessible_description="",
+        visible=view.isVisible(),
+        enabled=False,
+        geometry=WidgetRect.from_qrect(QRect()),
+        global_geometry=WidgetRect.from_qrect(QRect()),
+        tool_tip="",
+        status_tip="",
+        whats_this="",
+        window_title="",
+        text=text_projection.value,
+        text_truncated=text_projection.truncated,
+        title=None,
+        action_kinds=(),
+        clickable=False,
+        actionable=False,
+        checkable=None,
+        checked=None,
+        current_index=None,
+        current_text=None,
+        item_count=None,
+        children=(),
+    )
 
-    @staticmethod
-    def _model_index_text(model: QAbstractItemModel, index: QModelIndex) -> str:
-        parent = index.parent()
-        values: list[str] = []
-        for column in range(WidgetTreeProjectionService._model_column_count(model, parent)):
-            column_index = model.index(index.row(), column, parent)
-            text = WidgetTreeProjectionService._model_index_display_text(column_index)
-            if text != "":
-                values.append(text)
-        return " | ".join(values)
 
-    @staticmethod
-    def _model_index_display_text(index: QModelIndex) -> str:
-        value = index.data(Qt.ItemDataRole.DisplayRole)
-        if isinstance(value, StyledText) and value.layout is not None:
-            return value.layout.plain_text()
-        if value is not None:
-            text = str(value)
-            if text != "":
-                return text
+def _model_index_text(model: QAbstractItemModel, index: QModelIndex) -> str:
+    parent = index.parent()
+    values: list[str] = []
+    for column in range(_model_column_count(model, parent)):
+        column_index = model.index(index.row(), column, parent)
+        text = _model_index_display_text(column_index)
+        if text != "":
+            values.append(text)
+    return " | ".join(values)
 
-        layout = WidgetTreeProjectionService._model_index_styled_layout(index)
-        if layout is None:
-            return ""
-        return layout.plain_text()
 
-    @staticmethod
-    def _model_index_styled_layout(index: QModelIndex) -> StyledTextLayout | None:
-        try:
-            from pyqt_reactive.widgets.shared.list_item_delegate import LAYOUT_ROLE
-        except ImportError:
-            return None
-        layout = index.data(LAYOUT_ROLE)
-        if isinstance(layout, StyledTextLayout):
-            return layout
+def _model_index_display_text(index: QModelIndex) -> str:
+    value = index.data(Qt.ItemDataRole.DisplayRole)
+    if isinstance(value, StyledText) and value.layout is not None:
+        return value.layout.plain_text()
+    if value is not None:
+        text = str(value)
+        if text != "":
+            return text
+
+    layout = _model_index_styled_layout(index)
+    if layout is None:
+        return ""
+    return layout.plain_text()
+
+
+def _model_index_styled_layout(index: QModelIndex) -> StyledTextLayout | None:
+    try:
+        from pyqt_reactive.widgets.shared.list_item_delegate import LAYOUT_ROLE
+    except ImportError:
         return None
+    layout = index.data(LAYOUT_ROLE)
+    if isinstance(layout, StyledTextLayout):
+        return layout
+    return None
 
-    @staticmethod
-    def _model_column_count(
-        model: QAbstractItemModel,
-        parent: QModelIndex,
-    ) -> int:
-        try:
-            column_count = model.columnCount(parent)
-        except (RuntimeError, TypeError):
-            return 1
-        if column_count < 1:
-            return 1
-        return column_count
 
-    @staticmethod
-    def _model_index_role_text(index: QModelIndex, role: Qt.ItemDataRole) -> str:
-        value = index.data(role)
-        if value is None:
-            return ""
-        return str(value)
+def _model_column_count(
+    model: QAbstractItemModel,
+    parent: QModelIndex,
+) -> int:
+    try:
+        column_count = model.columnCount(parent)
+    except (RuntimeError, TypeError):
+        return 1
+    if column_count < 1:
+        return 1
+    return column_count
 
-    @staticmethod
-    def _model_index_enabled(model: QAbstractItemModel, index: QModelIndex) -> bool:
-        return bool(model.flags(index) & Qt.ItemFlag.ItemIsEnabled)
 
-    @staticmethod
-    def _model_index_selectable(model: QAbstractItemModel, index: QModelIndex) -> bool:
-        return bool(model.flags(index) & Qt.ItemFlag.ItemIsSelectable)
+def _model_index_role_text(index: QModelIndex, role: Qt.ItemDataRole) -> str:
+    value = index.data(role)
+    if value is None:
+        return ""
+    return str(value)
 
-    @staticmethod
-    def _model_index_visible(view: QAbstractItemView, index: QModelIndex) -> bool:
-        return view.isVisible() and not view.isIndexHidden(index)
 
-    @staticmethod
-    def _model_index_visual_rect(
-        view: QAbstractItemView,
-        index: QModelIndex,
-    ) -> QRect:
-        try:
-            return view.visualRect(index)
-        except RuntimeError:
-            return QRect()
+def _model_index_enabled(model: QAbstractItemModel, index: QModelIndex) -> bool:
+    return bool(model.flags(index) & Qt.ItemFlag.ItemIsEnabled)
 
-    @staticmethod
-    def _model_index_global_rect(view: QAbstractItemView, rect: QRect) -> QRect:
-        viewport = view.viewport()
-        if viewport is None:
-            top_left = view.mapToGlobal(rect.topLeft())
-        else:
-            top_left = viewport.mapToGlobal(rect.topLeft())
-        return QRect(top_left, rect.size())
 
-    @staticmethod
-    def _path_id(path: WidgetPath) -> str:
-        if len(path) == 0:
-            return ROOT_WIDGET_PATH_ID
-        return WIDGET_PATH_SEPARATOR.join(str(index) for index in path)
+def _model_index_selectable(model: QAbstractItemModel, index: QModelIndex) -> bool:
+    return bool(model.flags(index) & Qt.ItemFlag.ItemIsSelectable)
 
-    @staticmethod
-    def _global_rect(widget: QWidget) -> QRect:
-        top_left = widget.mapToGlobal(QPoint(0, 0))
-        return QRect(top_left, widget.size())
 
-    @classmethod
-    def _count_actionable_widgets(cls, descriptor: WidgetDescriptor) -> int:
-        count = 0
-        if descriptor.actionable:
-            count += 1
-        for child in descriptor.children:
-            count += cls._count_actionable_widgets(child)
-        return count
+def _model_index_visible(view: QAbstractItemView, index: QModelIndex) -> bool:
+    return view.isVisible() and not view.isIndexHidden(index)
+
+
+def _model_index_visual_rect(
+    view: QAbstractItemView,
+    index: QModelIndex,
+) -> QRect:
+    try:
+        return view.visualRect(index)
+    except RuntimeError:
+        return QRect()
+
+
+def _model_index_global_rect(view: QAbstractItemView, rect: QRect) -> QRect:
+    viewport = view.viewport()
+    if viewport is None:
+        top_left = view.mapToGlobal(rect.topLeft())
+    else:
+        top_left = viewport.mapToGlobal(rect.topLeft())
+    return QRect(top_left, rect.size())
+
+
+def _path_id(path: WidgetPath) -> str:
+    if len(path) == 0:
+        return ROOT_WIDGET_PATH_ID
+    return WIDGET_PATH_SEPARATOR.join(str(index) for index in path)
+
+
+def _global_rect(widget: QWidget) -> QRect:
+    top_left = widget.mapToGlobal(QPoint(0, 0))
+    return QRect(top_left, widget.size())
+
+
+def _count_actionable_widgets(descriptor: WidgetDescriptor) -> int:
+    count = 1 if descriptor.actionable else 0
+    for child in descriptor.children:
+        count += _count_actionable_widgets(child)
+    return count
