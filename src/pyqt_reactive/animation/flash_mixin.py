@@ -359,6 +359,12 @@ class MaskedFlashElement(FlashElement):
         return f"container:{id(self.container)}"
 
 
+def _viewport_rect_in_window(viewport: QWidget, window: QWidget) -> QRect:
+    """Project a scroll-area viewport rectangle into its owning window's coordinates."""
+    viewport_rect = viewport.rect()
+    return QRect(window.mapFromGlobal(viewport.mapToGlobal(viewport_rect.topLeft())), viewport_rect.size())
+
+
 def _scroll_clip_rects_for_element(
     element: FlashElement,
     window: QWidget,
@@ -376,10 +382,7 @@ def _scroll_clip_rects_for_element(
                 and shiboken6.isValid(viewport)
                 and viewport.isVisible()
             ):
-                viewport_rect = viewport.rect()
-                global_pos = viewport.mapToGlobal(viewport_rect.topLeft())
-                window_pos = window.mapFromGlobal(global_pos)
-                clip_rects.append(QRect(window_pos, viewport_rect.size()))
+                clip_rects.append(_viewport_rect_in_window(viewport, window))
         widget = widget.parentWidget()
     return clip_rects
 
@@ -2145,11 +2148,7 @@ class WindowFlashOverlay(_WindowFlashOverlayCommon, QWidget):
             viewport = scroll_area.viewport()
             if viewport is None or not shiboken6.isValid(viewport) or not viewport.isVisible():
                 continue
-            # Get viewport rect in window coordinates
-            viewport_rect = viewport.rect()
-            global_pos = viewport.mapToGlobal(viewport_rect.topLeft())
-            window_pos = self._window.mapFromGlobal(global_pos)
-            clip_rects.append(QRect(window_pos, viewport_rect.size()))
+            clip_rects.append(_viewport_rect_in_window(viewport, self._window))
 
         self._cache.scroll_clip_rects = clip_rects
         self._cache.clip_rects_valid = True

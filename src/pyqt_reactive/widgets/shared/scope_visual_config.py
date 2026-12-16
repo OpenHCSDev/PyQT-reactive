@@ -137,13 +137,60 @@ class ScopeColorScheme:
         color.setAlphaF(opacity)
         return color
 
+    def border_width(self) -> int:
+        """Return total reserved border width for this scope scheme."""
+        return sum(layer[0] for layer in self.step_border_layers)
+
     def to_stylesheet_step_window_border(self) -> str:
         """Reserve border space via stylesheet for step windows."""
         if not self.step_border_layers:
             r, g, b = self.step_window_border_rgb
             return f"border: 4px solid rgb({r}, {g}, {b});"
-        total_width = sum(layer[0] for layer in self.step_border_layers)
-        return f"border: {total_width}px solid transparent;"
+        return f"border: {self.border_width()}px solid transparent;"
+
+    def paint_border_layers(
+        self,
+        widget,
+        rect,
+        *,
+        radius: int | float = 0,
+    ) -> None:
+        """Paint all scope border layers into ``rect``."""
+        if not self.step_border_layers:
+            return
+
+        from PySide6.QtCore import QRectF, Qt
+        from PySide6.QtGui import QPainter, QPen
+
+        border_patterns = {
+            "solid": (Qt.PenStyle.SolidLine, None),
+            "dashed": (Qt.PenStyle.DashLine, [8, 6]),
+            "dotted": (Qt.PenStyle.DotLine, [2, 6]),
+            "dashdot": (Qt.PenStyle.DashDotLine, [8, 4, 2, 4]),
+        }
+
+        painter = QPainter(widget)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        inset = 0
+        for layer in self.step_border_layers:
+            width, _, pattern = (layer + ("solid",))[:3]
+            pen = QPen(self.border_layer_qcolor(layer), width)
+            style, dash_pattern = border_patterns.get(pattern, border_patterns["solid"])
+            pen.setStyle(style)
+            if dash_pattern:
+                pen.setDashPattern(dash_pattern)
+
+            offset = int(inset + width / 2)
+            draw_rect = rect.adjusted(offset, offset, -offset - 1, -offset - 1)
+            painter.setPen(pen)
+            if radius:
+                painter.drawRoundedRect(QRectF(draw_rect), radius, radius)
+            else:
+                painter.drawRect(draw_rect)
+            inset += width
+
+        painter.end()
 
 
 class RootScopeColorScheme:

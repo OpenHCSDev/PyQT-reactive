@@ -98,79 +98,45 @@ class PathBehavior:
         else:
             return "All Files (*)"
 
-
-class PathBehaviorDetector:
-    """Detects appropriate path behavior from parameter names and docstring hints."""
-
-    @staticmethod
-    def detect_behavior(
+    @classmethod
+    def detect(
+        cls,
         param_name: str,
         param_info: ParameterInfo | None = None,
-    ) -> PathBehavior:
-        """
-        Detect path behavior from parameter name and optional parameter info.
+    ) -> "PathBehavior":
+        """Detect path behavior from parameter name and optional docstring hints."""
+        role = PathNameRole.for_tokens(PathParameterNameTokens.parse(param_name))
+        base_behavior = None if role is None else role.behavior
 
-        Args:
-            param_name: Parameter name to analyze
-            param_info: Optional parameter info with docstring description
-
-        Returns:
-            PathBehavior with detected settings
-        """
-        # Get base behavior from parameter name
-        base_behavior = PathBehaviorDetector._detect_from_parameter_name(param_name)
-
-        # Try to enhance with docstring info
         if param_info and param_info.description:
-            docstring_behavior = PathBehaviorDetector._parse_docstring_hints(param_info.description)
+            docstring_behavior = cls._parse_docstring_hints(param_info.description)
             if docstring_behavior:
-                if base_behavior:
-                    return docstring_behavior.with_cache_key(base_behavior.cache_key)
-                return docstring_behavior.with_cache_key(General)
+                cache_key = base_behavior.cache_key if base_behavior else General
+                return docstring_behavior.with_cache_key(cache_key)
 
-        # Fall back to base behavior or smart default
-        if base_behavior:
-            return base_behavior
-        return DEFAULT_PATH_BEHAVIOR
+        return base_behavior if base_behavior else DEFAULT_PATH_BEHAVIOR
 
     @staticmethod
-    def _parse_docstring_hints(description: str) -> PathBehavior | None:
+    def _parse_docstring_hints(description: str) -> "PathBehavior | None":
         """Parse docstring for path behavior hints."""
         desc_lower = description.lower()
-
-        # Directory specification derives its accepted words from the role owner.
         if any(f"{token} only" in desc_lower for token in DirectoryPathRole.tokens):
             return DirectoryPathRole.behavior
 
-        # Extension patterns: (.ext only), (.ext1, .ext2), (.ext1/.ext2), etc.
-        patterns = [
-            # (.json, .yaml) or (.json/.yaml)
+        patterns = (
             r"\(\.([a-zA-Z0-9]+(?:\s*[,/]\s*\.?[a-zA-Z0-9]+)*)\)",
-            r"\(\.([a-zA-Z0-9]+)\s+only\)",  # (.tiff only)
-            r"\(([a-zA-Z0-9]+)\s+only\)",  # (tiff only)
-            r"\.([a-zA-Z0-9]+)\s+only",  # .tiff only
-        ]
-
+            r"\(\.([a-zA-Z0-9]+)\s+only\)",
+            r"\(([a-zA-Z0-9]+)\s+only\)",
+            r"\.([a-zA-Z0-9]+)\s+only",
+        )
         for pattern in patterns:
             match = re.search(pattern, description, re.IGNORECASE)
             if match:
-                ext_string = match.group(1)
-                # Split by comma or slash and clean up
-                raw_exts = re.split(r"[,/]", ext_string)
+                raw_exts = re.split(r"[,/]", match.group(1))
                 extensions = [f".{ext.strip().lstrip('.')}" for ext in raw_exts if ext.strip()]
-
                 if extensions:
                     return PathBehavior.from_extensions(extensions)
-
         return None
-
-    @staticmethod
-    def _detect_from_parameter_name(param_name: str) -> PathBehavior | None:
-        """Detect behavior from parameter name patterns."""
-        role = PathNameRole.for_tokens(PathParameterNameTokens.parse(param_name))
-        if role is None:
-            return None
-        return role.behavior
 
 
 class PathNameRole(metaclass=AutoRegisterMeta):
@@ -264,7 +230,7 @@ class EnhancedPathWidget(
             color_scheme: Color scheme for styling
         """
         super().__init__()
-        self.behavior = PathBehaviorDetector.detect_behavior(param_name, param_info)
+        self.behavior = PathBehavior.detect(param_name, param_info)
         self.color_scheme = color_scheme or ColorScheme()
 
         # Layout: [QLineEdit] [Browse Button]

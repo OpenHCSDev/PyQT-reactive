@@ -34,6 +34,7 @@ from pyqt_reactive.animation.flash_mixin import (
     _WindowFlashOverlayCommon,
     _clip_rect_to_scroll_hierarchy,
     _scroll_clip_rects_for_element,
+    _viewport_rect_in_window,
 )
 
 logger = logging.getLogger(__name__)
@@ -504,10 +505,7 @@ class WindowFlashOverlayGL(_WindowFlashOverlayCommon, QOpenGLWidget if OPENGL_AV
         for scroll_area in scroll_areas:
             viewport = scroll_area.viewport()
             if viewport and viewport.isVisible():
-                viewport_rect = viewport.rect()
-                global_pos = viewport.mapToGlobal(viewport_rect.topLeft())
-                window_pos = self._window.mapFromGlobal(global_pos)
-                clip_rects.append(QRect(window_pos, viewport_rect.size()))
+                clip_rects.append(_viewport_rect_in_window(viewport, self._window))
 
         self._cache.scroll_clip_rects = clip_rects
         return clip_rects

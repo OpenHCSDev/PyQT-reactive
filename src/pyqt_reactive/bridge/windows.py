@@ -106,7 +106,6 @@ from pyqt_reactive.services.window_snapshot import (
 from pyqt_reactive.widgets.shared import (
     BaseManagedWindow,
     ManagedWindowAction,
-    ManagedWindowActionCapabilities,
 )
 from pyqt_reactive.widgets.shared.abstract_manager_widget import AbstractManagerWidget
 from pyqt_reactive.widgets.shared.list_item_delegate import (
@@ -143,88 +142,57 @@ MANAGED_WINDOW_ACTION_PROVIDER_IDENTITY = UiActionProviderIdentity.from_widget_d
 )
 
 
-class ManagedWindowSummaryProjection:
+def _project_managed_window_summary(window: QWidget | None) -> UiWindowSemanticCarrier:
     """Project ObjectState-backed managed-window status into window summaries."""
-
-    @classmethod
-    def project(cls, window: QWidget | None) -> UiWindowSemanticCarrier:
-        if not isinstance(window, BaseManagedWindow):
-            return UiWindowSemanticCarrier()
-        state = window.state
-        capabilities = window.managed_window_action_capabilities()
-        return UiWindowSemanticCarrier(
-            object_state_scope_id=cls._object_state_scope_id(state),
-            dirty=bool(state.dirty_fields) if state is not None else False,
-            signature_diff=(bool(state.signature_diff_fields) if state is not None else False),
-            dirty_field_count=(len(state.dirty_fields) if state is not None else 0),
-            signature_diff_field_count=(
-                len(state.signature_diff_fields) if state is not None else 0
-            ),
-            semantic_markers=cls._semantic_markers(state),
-            managed_action_ids=cls._managed_action_ids(capabilities),
-        )
-
-    @staticmethod
-    def _object_state_scope_id(state: ObjectState | None) -> str | None:
-        if state is None:
-            return None
-        return _agent_object_state_scope_id(state.scope_id)
-
-    @staticmethod
-    def _semantic_markers(state: ObjectState | None) -> tuple[str, ...]:
-        return () if state is None else state_markers(state)
-
-    @staticmethod
-    def _managed_action_ids(
-        capabilities: ManagedWindowActionCapabilities,
-    ) -> tuple[str, ...]:
-        return tuple(
+    if not isinstance(window, BaseManagedWindow):
+        return UiWindowSemanticCarrier()
+    state = window.state
+    capabilities = window.managed_window_action_capabilities()
+    return UiWindowSemanticCarrier(
+        object_state_scope_id=(
+            None if state is None else _agent_object_state_scope_id(state.scope_id)
+        ),
+        dirty=bool(state.dirty_fields) if state is not None else False,
+        signature_diff=(bool(state.signature_diff_fields) if state is not None else False),
+        dirty_field_count=(len(state.dirty_fields) if state is not None else 0),
+        signature_diff_field_count=(
+            len(state.signature_diff_fields) if state is not None else 0
+        ),
+        semantic_markers=() if state is None else state_markers(state),
+        managed_action_ids=tuple(
             action.value for action in ManagedWindowAction if action.is_supported(capabilities)
-        )
+        ),
+    )
 
 
-class EmbeddedManagerSummaryProjection:
+def _project_embedded_manager_summary(widget: QWidget | None) -> UiWindowSemanticCarrier:
     """Project shared AbstractManagerWidget row semantics into window summaries."""
+    if not isinstance(widget, AbstractManagerWidget):
+        return UiWindowSemanticCarrier()
+    item_list = widget.item_list
+    if item_list is None:
+        return UiWindowSemanticCarrier()
+    model = item_list.model()
+    if model is None:
+        return UiWindowSemanticCarrier()
 
-    @classmethod
-    def project(cls, widget: QWidget | None) -> UiWindowSemanticCarrier:
-        if not isinstance(widget, AbstractManagerWidget):
-            return UiWindowSemanticCarrier()
-        item_list = widget.item_list
-        if item_list is None:
-            return UiWindowSemanticCarrier()
-        model = item_list.model()
-        if model is None:
-            return UiWindowSemanticCarrier()
+    dirty_field_count = 0
+    signature_diff_field_count = 0
+    for row_index in range(model.rowCount()):
+        item_record = _WidgetItemSemanticRecord.from_index(model.index(row_index, 0))
+        dirty_field_count += len(item_record.dirty_fields)
+        signature_diff_field_count += len(item_record.signature_diff_fields)
 
-        dirty_field_count = 0
-        signature_diff_field_count = 0
-        for row_index in range(model.rowCount()):
-            item_record = _WidgetItemSemanticRecord.from_index(model.index(row_index, 0))
-            dirty_field_count += len(item_record.dirty_fields)
-            signature_diff_field_count += len(item_record.signature_diff_fields)
-
-        return UiWindowSemanticCarrier(
+    return UiWindowSemanticCarrier(
+        dirty=bool(dirty_field_count),
+        signature_diff=bool(signature_diff_field_count),
+        dirty_field_count=dirty_field_count,
+        signature_diff_field_count=signature_diff_field_count,
+        semantic_markers=field_markers(
             dirty=bool(dirty_field_count),
             signature_diff=bool(signature_diff_field_count),
-            dirty_field_count=dirty_field_count,
-            signature_diff_field_count=signature_diff_field_count,
-            semantic_markers=cls._semantic_markers(
-                dirty_field_count=dirty_field_count,
-                signature_diff_field_count=signature_diff_field_count,
-            ),
-        )
-
-    @staticmethod
-    def _semantic_markers(
-        *,
-        dirty_field_count: int,
-        signature_diff_field_count: int,
-    ) -> tuple[str, ...]:
-        return field_markers(
-            dirty=bool(dirty_field_count),
-            signature_diff=bool(signature_diff_field_count),
-        )
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,41 +224,32 @@ class WindowProjectionResults:
         )
 
 
-class WindowCloseResultBoundaryPolicy:
-    """Single result boundary for UI window close operations."""
+def _window_close_success(
+    request: UiWindowCloseRequest,
+    summary: UiWindowSummary,
+) -> UiWindowCloseResult:
+    return UiWindowCloseResult(
+        schema_version=SCHEMA_VERSION,
+        window_id=request.window_id,
+        closed=True,
+        summary=replace(summary, visible=False, focusable=False),
+    )
 
-    @staticmethod
-    def closed_summary(summary: UiWindowSummary) -> UiWindowSummary:
-        return replace(summary, visible=False, focusable=False)
 
-    @classmethod
-    def closed(
-        cls,
-        request: UiWindowCloseRequest,
-        summary: UiWindowSummary,
-    ) -> UiWindowCloseResult:
-        return UiWindowCloseResult(
-            schema_version=SCHEMA_VERSION,
-            window_id=request.window_id,
-            closed=True,
-            summary=cls.closed_summary(summary),
-        )
-
-    @staticmethod
-    def error(
-        request: UiWindowCloseRequest,
-        code: str,
-        message: str,
-        *,
-        summary: UiWindowSummary | None = None,
-    ) -> UiWindowCloseResult:
-        return UiWindowCloseResult(
-            schema_version=SCHEMA_VERSION,
-            window_id=request.window_id,
-            closed=False,
-            summary=summary,
-            errors=(AgentError(code=code, message=message),),
-        )
+def _window_close_error(
+    request: UiWindowCloseRequest,
+    code: str,
+    message: str,
+    *,
+    summary: UiWindowSummary | None = None,
+) -> UiWindowCloseResult:
+    return UiWindowCloseResult(
+        schema_version=SCHEMA_VERSION,
+        window_id=request.window_id,
+        closed=False,
+        summary=summary,
+        errors=(AgentError(code=code, message=message),),
+    )
 
 
 class MainWindowContextFactoryMixin:
@@ -533,7 +492,7 @@ class EmbeddedWindowRoute:
         scope = UiWindowManagerScope.from_identity(self.identity)
         return project_dataclass(
             UiWindowSummary,
-            EmbeddedManagerSummaryProjection.project(widget),
+            _project_embedded_manager_summary(widget),
             schema_version=SCHEMA_VERSION,
             identity=self.identity,
             title=self.title,
@@ -593,7 +552,7 @@ class ManagedWindowRoute(ABC):
             visible = window.isVisible()
         return project_dataclass(
             UiWindowSummary,
-            ManagedWindowSummaryProjection.project(window),
+            _project_managed_window_summary(window),
             schema_version=SCHEMA_VERSION,
             identity=self.identity,
             title=self.title,
@@ -760,7 +719,7 @@ class DynamicScopeWindowProjection:
             visible = window.isVisible()
         return project_dataclass(
             UiWindowSummary,
-            ManagedWindowSummaryProjection.project(window),
+            _project_managed_window_summary(window),
             schema_version=SCHEMA_VERSION,
             identity=identity,
             title=title,
@@ -903,24 +862,24 @@ class QtTopLevelWindowProjection(
     def close(self, request: UiWindowCloseRequest) -> UiWindowCloseResult:
         target = self.target(request)
         if target is None:
-            return WindowCloseResultBoundaryPolicy.error(
+            return _window_close_error(
                 request,
                 "unknown_ui_window",
                 f"Unknown or closed UI window: {request.window_id!r}",
             )
         if target.widget is self._main_window:
-            return WindowCloseResultBoundaryPolicy.error(
+            return _window_close_error(
                 request,
                 "ui_window_close_unsupported",
                 "The main window cannot be closed through this UI bridge operation.",
                 summary=target.summary,
             )
         if target.widget.close():
-            return WindowCloseResultBoundaryPolicy.closed(
+            return _window_close_success(
                 request,
                 target.summary,
             )
-        return WindowCloseResultBoundaryPolicy.error(
+        return _window_close_error(
             request,
             "ui_window_close_rejected",
             f"Qt rejected the close request for UI window: {request.window_id!r}",
@@ -1863,7 +1822,7 @@ class UiWidgetTreeResultFactory:
             item_record = item_semantics.for_descriptor(descriptor)
             if item_record is not None:
                 return item_record.to_action_carrier()
-        if FieldResetWidgetActionSummary.matches_fields(
+        if _is_field_reset_action_fields(
             class_name=descriptor.class_name,
             label=label,
             object_name=descriptor.object_name,
@@ -2009,40 +1968,25 @@ class _WidgetTreeNodeDraft:
     children: tuple[_WidgetTreeNodeDraft, ...]
 
 
-class FieldResetWidgetActionSummary:
-    """Action-summary rule for per-field reset buttons."""
+_FIELD_RESET_OBJECT_NAME_SUFFIX = (
+    f"{PARAMETER_FORM_CONSTANTS.FIELD_ID_SEPARATOR}"
+    f"{PARAMETER_FORM_CONSTANTS.RESET_BUTTON_TEXT.lower()}"
+)
 
-    BUTTON_CLASS_NAME = "QPushButton"
-    LABEL = PARAMETER_FORM_CONSTANTS.RESET_BUTTON_TEXT
-    OBJECT_NAME_SUFFIX = (
-        f"{PARAMETER_FORM_CONSTANTS.FIELD_ID_SEPARATOR}"
-        f"{PARAMETER_FORM_CONSTANTS.RESET_BUTTON_TEXT.lower()}"
+
+def _is_field_reset_action_fields(
+    *,
+    class_name: str,
+    label: str | None,
+    object_name: str,
+    action_kinds: tuple[str, ...],
+) -> bool:
+    return (
+        class_name == "QPushButton"
+        and label == PARAMETER_FORM_CONSTANTS.RESET_BUTTON_TEXT
+        and object_name.endswith(_FIELD_RESET_OBJECT_NAME_SUFFIX)
+        and action_kinds == ("button",)
     )
-
-    @classmethod
-    def matches(cls, summary: UiWidgetActionSummary) -> bool:
-        return cls.matches_fields(
-            class_name=summary.class_name,
-            label=summary.label,
-            object_name=summary.object_name,
-            action_kinds=summary.action_kinds,
-        )
-
-    @classmethod
-    def matches_fields(
-        cls,
-        *,
-        class_name: str,
-        label: str | None,
-        object_name: str,
-        action_kinds: tuple[str, ...],
-    ) -> bool:
-        return (
-            class_name == cls.BUTTON_CLASS_NAME
-            and label == cls.LABEL
-            and object_name.endswith(cls.OBJECT_NAME_SUFFIX)
-            and action_kinds == ("button",)
-        )
 
 
 class UiWidgetActionSummaryPolicy:
@@ -2302,7 +2246,7 @@ class UiWindowProjectionService(
             resolve_scope_alias=False,
         )
         if embedded_route is not None:
-            return WindowCloseResultBoundaryPolicy.error(
+            return _window_close_error(
                 request,
                 "ui_window_close_unsupported",
                 "Embedded main-window panes cannot be closed through this UI bridge operation.",
@@ -2336,7 +2280,7 @@ class UiWindowProjectionService(
             resolve_scope_alias=True,
         )
         if embedded_route is not None:
-            return WindowCloseResultBoundaryPolicy.error(
+            return _window_close_error(
                 request,
                 "ui_window_close_unsupported",
                 "Embedded main-window panes cannot be closed through this UI bridge operation.",
@@ -2365,13 +2309,13 @@ class UiWindowProjectionService(
             )
 
         if ScopeWindowRegistry.find_handler(identity.window_id) is not None:
-            return WindowCloseResultBoundaryPolicy.error(
+            return _window_close_error(
                 request,
                 "ui_window_not_open",
                 f"UI window scope is not currently open: {identity.window_id!r}",
             )
 
-        return WindowCloseResultBoundaryPolicy.error(
+        return _window_close_error(
             request,
             "unknown_ui_window",
             f"Unknown or closed UI window: {identity.window_id!r}",
@@ -2386,11 +2330,11 @@ class UiWindowProjectionService(
         if scope is None:
             scope = UiWindowManagerScope.from_identity(request.as_identity())
         if WindowManager.close_window(scope.value):
-            return WindowCloseResultBoundaryPolicy.closed(
+            return _window_close_success(
                 request,
                 summary,
             )
-        return WindowCloseResultBoundaryPolicy.error(
+        return _window_close_error(
             request,
             "ui_window_close_rejected",
             f"WindowManager rejected the close request for scope: {scope.value!r}",

@@ -42,7 +42,6 @@ from pyqt_reactive.protocols import (
 )
 from pyqt_reactive.theming import AccentChromeColorPolicy, ColorScheme
 from pyqt_reactive.protocols.widget_protocols import FlashMaskRectProvider
-from pyqt_reactive.widgets.shared.scope_border_renderer import ScopeBorderRenderer
 from formbridge.theming.scope_color_receiver import ScopeColorSchemeReceiver
 from pyqt_reactive.widgets.shared.scope_visual_config import ScopeColorScheme
 
@@ -1106,9 +1105,11 @@ class GroupBoxWithHelp(
         if radius == 0:
             radius = default_container_corner_radius_px()
 
-        ScopeBorderRenderer.paint_border_layers(
+        scheme = self._scope_color_scheme
+        if scheme is None:
+            return
+        scheme.paint_border_layers(
             self,
-            self._scope_color_scheme,
             rect,
             radius=radius,
         )
