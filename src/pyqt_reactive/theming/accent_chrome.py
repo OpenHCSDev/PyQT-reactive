@@ -16,16 +16,6 @@ AccentColor: TypeAlias = QColor | tuple[int, int, int]
 class AccentChromeColors:
     """Resolved stylesheet colours for one accent-backed control state set."""
 
-    background: str
-    hover: str
-    pressed: str
-    border: str
-    text: str
-
-
-class AccentChromeColorPolicy:
-    """Project readable interactive chrome from a dynamic accent colour."""
-
     _MINIMUM_TEXT_CONTRAST: ClassVar[float] = 4.5
     _NEUTRAL_BACKGROUND: ClassVar[str] = "#555555"
     _NEUTRAL_HOVER: ClassVar[str] = "#666666"
@@ -34,33 +24,32 @@ class AccentChromeColorPolicy:
     _ACCENT_BORDER: ClassVar[str] = "none"
     _TEXT: ClassVar[str] = "#ffffff"
 
+    background: str
+    hover: str
+    pressed: str
+    border: str
+    text: str
+
     @classmethod
     def resolve(cls, color: AccentColor) -> AccentChromeColors:
         """Return accent chrome whose white text meets WCAG AA contrast."""
-
-        qcolor = cls._qcolor(color)
+        qcolor = QColor(color) if isinstance(color, QColor) else QColor(*color)
         if not ColorScheme.validate_wcag_contrast(
             (255, 255, 255),
             (qcolor.red(), qcolor.green(), qcolor.blue()),
             cls._MINIMUM_TEXT_CONTRAST,
         ):
-            return AccentChromeColors(
+            return cls(
                 background=cls._NEUTRAL_BACKGROUND,
                 hover=cls._NEUTRAL_HOVER,
                 pressed=cls._NEUTRAL_PRESSED,
                 border=cls._NEUTRAL_BORDER,
                 text=cls._TEXT,
             )
-        return AccentChromeColors(
+        return cls(
             background=qcolor.name(),
             hover=qcolor.lighter(115).name(),
             pressed=qcolor.darker(115).name(),
             border=cls._ACCENT_BORDER,
             text=cls._TEXT,
         )
-
-    @staticmethod
-    def _qcolor(color: AccentColor) -> QColor:
-        if isinstance(color, QColor):
-            return QColor(color)
-        return QColor(*color)

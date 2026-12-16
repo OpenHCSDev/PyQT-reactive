@@ -316,7 +316,7 @@ def test_form_validation_service_surfaces_invalid_literal(qapp):
     from types import SimpleNamespace
 
     from pyqt_reactive.forms.form_value_validation import (
-        FORM_VALUE_VALIDATION,
+        validate_current_values,
         FormValueValidationError,
     )
     from pyqt_reactive.forms.widget_strategies import create_pyqt6_widget
@@ -338,7 +338,7 @@ def test_form_validation_service_surfaces_invalid_literal(qapp):
         FormValueValidationError,
         match=r"performance_monitor\.chart_colors.*valid dict literal",
     ):
-        FORM_VALUE_VALIDATION.validate_current_values(manager)
+        validate_current_values(manager)
 
 
 def test_recursive_mapping_items_reach_object_state_as_declared_types(qapp):

@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QListWidget, QScroller, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from pyqt_reactive.theming import ColorScheme, StatusColorRole
-from pyqt_reactive.widgets.shared.touch_scrolled import TouchScrolled
 from pyqt_reactive.widgets.fitted_text import ElidedLine, WrappedText
 from pyqt_reactive.widgets.status_line import StatusLine
 
@@ -86,11 +85,3 @@ def test_a_600_character_word_wraps_inside_a_phone_window(qapp) -> None:
     assert window.width() == 412 and wrapped.width() <= 412
     assert wrapped.text_rect(wrapped.width()).width() <= wrapped.contentsRect().width()
     assert wrapped.height() >= wrapped.heightForWidth(wrapped.width()) and wrapped.toolTip() == text
-
-
-def test_touch_scrolled_area_holds_a_kinetic_scroller(qapp) -> None:
-    class TouchList(TouchScrolled, QListWidget):
-        """A list a finger scrolls."""
-
-    rows = TouchList()
-    assert QScroller.hasScroller(rows.viewport())

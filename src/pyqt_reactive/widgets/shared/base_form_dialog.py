@@ -25,7 +25,7 @@ from pyqt_reactive.widgets.shared.dirty_window_presenter import (
     DirtyWindowPresenter,
     DirtyWindowStateTracker,
 )
-from pyqt_reactive.theming import AccentChromeColorPolicy
+from pyqt_reactive.theming import AccentChromeColors
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
 from pyqt_reactive.widgets.shared.config_tree_contracts import ScopeColorSchemeHost
@@ -441,7 +441,7 @@ class BaseManagedWindow(QDialog, ScopeColorSchemeHost):
         if not color:
             return ""
 
-        chrome = AccentChromeColorPolicy.resolve(color)
+        chrome = AccentChromeColors.resolve(color)
 
         return f"""
             QTreeWidget::item:selected {{

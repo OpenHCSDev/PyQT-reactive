@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from PySide6.QtGui import QColor
 
-from pyqt_reactive.theming import AccentChromeColorPolicy, ColorScheme, StyleSheetGenerator
+from pyqt_reactive.theming import AccentChromeColors, ColorScheme, StyleSheetGenerator
 from pyqt_reactive.widgets.shared.base_form_dialog import BaseManagedWindow
 from pyqt_reactive.widgets.shared.scope_color_utils import get_scope_color_scheme
 
 
 def test_root_scope_accent_projects_readable_neutral_chrome() -> None:
-    chrome = AccentChromeColorPolicy.resolve(get_scope_color_scheme("").accent_qcolor())
+    chrome = AccentChromeColors.resolve(get_scope_color_scheme("").accent_qcolor())
 
     assert chrome.background == "#555555"
     assert chrome.hover == "#666666"
@@ -22,7 +22,7 @@ def test_root_scope_accent_projects_readable_neutral_chrome() -> None:
 def test_dark_scope_accent_retains_its_identity() -> None:
     accent = QColor("#1473aa")
 
-    chrome = AccentChromeColorPolicy.resolve(accent)
+    chrome = AccentChromeColors.resolve(accent)
 
     assert chrome.background == accent.name()
     assert chrome.border == "none"
