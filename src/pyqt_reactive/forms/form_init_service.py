@@ -453,6 +453,11 @@ INITIALIZATION_SERVICES = InitializationServiceCatalog()
 # ============================================================================
 
 # Import service modules explicitly so the services package has no runtime export dispatch.
+import pyqt_reactive.services.widget_service as widget_service  # noqa: F401
+import pyqt_reactive.services.value_collection_service as value_collection_service  # noqa: F401
+import pyqt_reactive.services.signal_service as signal_service  # noqa: F401
+import pyqt_reactive.services.parameter_ops_service as parameter_ops_service  # noqa: F401
+import pyqt_reactive.services.enabled_field_styling_service as enabled_field_styling_service  # noqa: F401
 
 
 class ServiceRegistryMeta(type):

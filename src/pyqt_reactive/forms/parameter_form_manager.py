@@ -56,10 +56,7 @@ from .widget_creation_types import _CombinedMeta
 # timer decorator made optional
 from .widget_operations import WidgetOperations
 from .widget_strategies import create_pyqt6_widget
-from typing import Any
-from PySide6.QtWidgets import QTreeWidget
 from pyqt_reactive.widgets.shared.config_tree_contracts import TreeFlashColorProvider
-from abc import abstractmethod
 
 try:
     from formbridge.core.performance_monitor import timer
@@ -1480,18 +1477,3 @@ class ParameterFormManager(
         Used by ConfigWindow to repaint tree widget using same flash source of truth.
         """
         self._extra_repaint_callbacks.append(callback)
-
-    @abstractmethod
-    def _get_scoped_flash_key(self, key: str) -> str:
-        """Return the scoped ObjectState path used by the flash coordinator."""
-        ...
-
-    @abstractmethod
-    def register_flash_tree_item(
-        self,
-        key: str,
-        tree: QTreeWidget,
-        get_index: Callable[[], Any],
-    ) -> None:
-        """Register a tree item with the flash coordinator."""
-        ...
