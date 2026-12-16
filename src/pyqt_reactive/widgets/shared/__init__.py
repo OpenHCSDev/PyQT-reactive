@@ -12,15 +12,15 @@ _EXPORTS = {
         "ScrollableFormMixin",
     ),
     "TabbedFormWidget": (
-        "pyqt_reactive.widgets.shared.tabbed_form_widget",
+        "pyqt_reactive.widgets.shared.config_action_tabs",
         "TabbedFormWidget",
     ),
     "TabConfig": (
-        "pyqt_reactive.widgets.shared.tabbed_form_widget",
+        "pyqt_reactive.widgets.shared.config_action_tabs",
         "TabConfig",
     ),
     "TabbedFormConfig": (
-        "pyqt_reactive.widgets.shared.tabbed_form_widget",
+        "pyqt_reactive.widgets.shared.config_action_tabs",
         "TabbedFormConfig",
     ),
     "ActionTabSpec": (
@@ -104,7 +104,7 @@ _EXPORTS = {
         "TearOffTabBar",
     ),
     "TearOffRegistry": (
-        "pyqt_reactive.widgets.shared.tear_off_registry",
+        "pyqt_reactive.widgets.shared.tear_off_tab_widget",
         "TearOffRegistry",
     ),
     "ResponsiveTwoRowWidget": (
@@ -136,19 +136,19 @@ _EXPORTS = {
         "TreeSyncAdapter",
     ),
     "TreeItemKeyBuilderABC": (
-        "pyqt_reactive.widgets.shared.tree_state_adapter",
+        "pyqt_reactive.widgets.shared.zmq_server_browser_widget",
         "TreeItemKeyBuilderABC",
     ),
     "TypedPayloadTreeItemKeyBuilder": (
-        "pyqt_reactive.widgets.shared.tree_state_adapter",
+        "pyqt_reactive.widgets.shared.zmq_server_browser_widget",
         "TypedPayloadTreeItemKeyBuilder",
     ),
     "TreeStateAdapter": (
-        "pyqt_reactive.widgets.shared.tree_state_adapter",
+        "pyqt_reactive.widgets.shared.zmq_server_browser_widget",
         "TreeStateAdapter",
     ),
     "TreeRebuildCoordinator": (
-        "pyqt_reactive.widgets.shared.tree_rebuild_coordinator",
+        "pyqt_reactive.widgets.shared.zmq_server_browser_widget",
         "TreeRebuildCoordinator",
     ),
     "ScopedTableWidget": (

@@ -97,7 +97,7 @@ def test_history_hides_the_application_scopes(monkeypatch) -> None:
 
 
 def test_snapshot_browser_lists_history_in_a_single_selection_table(qapp) -> None:
-    from pyqt_reactive.windows.snapshot_browser_window import SnapshotBrowserWindow
+    from pyqt_reactive.widgets.time_travel import SnapshotBrowserWindow
 
     window = SnapshotBrowserWindow(
         commands=TimeTravelCommands(refresh=lambda: None, before_restore=lambda: None)
