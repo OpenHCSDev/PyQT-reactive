@@ -13,8 +13,9 @@ Following OpenHCS ABC patterns:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod, ABCMeta
-from dataclasses import field
-from typing import ClassVar, Dict, List, Optional, Tuple, TypeVar
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, TypeVar
 import logging
 
 
@@ -27,9 +28,10 @@ from formbridge.managers.workflows import (
 
 
 from PySide6.QtWidgets import QWidget, QPushButton, QListWidgetItem
-from PySide6.QtCore import QTimer, Qt, Signal
+from PySide6.QtCore import QItemSelectionModel, Qt, QTimer, Signal
 
 from pyqt_reactive.core import ReorderableListWidget
+from pyqt_reactive.widgets.editors.simple_code_editor import SimpleCodeEditorService
 from pyqt_reactive.widgets.shared.list_item_delegate import (
     LAYOUT_ROLE,
     StyledText,
@@ -45,7 +47,6 @@ from formbridge.strategies.preview_formatting import (
 from pyqt_reactive.animation import FlashMixin
 from pyqt_reactive.widgets.shared.manager_ui_scaffold import setup_manager_widget_ui
 from formbridge.managers.item_hooks import ManagerItemHooks
-from pyqt_reactive.widgets.shared.manager_item_access import ManagerItemAccess
 from formbridge.managers.preview_formatting import ManagerPreviewFieldFormatter
 from formbridge.managers.state_binding import ManagerStateBinding
 from pyqt_reactive.widgets.shared.manager_list_updater import (
@@ -55,6 +56,7 @@ from pyqt_reactive.widgets.shared.manager_list_updater import (
 from formbridge.managers.time_travel_binding import ManagerTimeTravelBinding
 from formbridge.managers.action_controller import (
     CodeEditorPayload,
+    InteractiveCodeEditorSurface,
     ManagerActionController,
     ManagerActionHandler,
     ManagerActionOperations,
@@ -62,17 +64,16 @@ from formbridge.managers.action_controller import (
 )
 from formbridge.managers.selection_controller import (
     ItemIdSelectionPayloadProjection,
+    ManagerListSurface,
     ManagerSelectionController,
     ManagerSelectionOperations,
     SelectionPayloadProjection,
 )
-from pyqt_reactive.widgets.shared.manager_action_controller import QtCodeEditorSurface
 from pyqt_reactive.widgets.shared.manager_list_visual_state import ManagerListVisualState
 from pyqt_reactive.widgets.shared.manager_item_display_builder import (
     ListItemFormat,
     _ManagerItemDisplayBuilder,
 )
-from pyqt_reactive.widgets.shared.manager_selection_controller import QtManagerListSurface
 from formbridge.managers.reorder_controller import (
     ManagerReorderController,
     ManagerReorderOperations,
@@ -85,6 +86,125 @@ from pyqt_reactive.widgets.shared.scope_visual_config import ListItemType
 from formbridge.services.host_services import UiHostServices
 
 # Backwards compat alias
+class QtManagerListSurface(ManagerListSurface):
+    """Polymorphic Qt backend for formbridge's ManagerSelectionController."""
+
+    def __init__(self, list_widget: Any, selection_signal: Callable[[], Any]) -> None:
+        self._list_widget = list_widget
+        self._selection_signal = selection_signal
+
+    def row_count(self) -> int:
+        return self._list_widget.count()
+
+    def row_item_at(self, index: int) -> Any:
+        return self._list_widget.item(index)
+
+    def row_item_data(self, row_item: Any) -> Any:
+        return row_item
+
+    def selected_row_items(self) -> Sequence[Any]:
+        return self._list_widget.selectedItems()
+
+    def select_row_item(self, row_item: Any) -> None:
+        self._list_widget.setCurrentItem(
+            row_item, QItemSelectionModel.SelectionFlag.ClearAndSelect
+        )
+
+    def scroll_to_row_item(self, row_item: Any) -> None:
+        self._list_widget.scrollToItem(row_item)
+
+    def emit_selection(self, payload: Any) -> None:
+        self._selection_signal().emit(payload)
+
+
+class QtCodeEditorSurface(InteractiveCodeEditorSurface):
+    """Opens SimpleCodeEditorService parented to a Qt manager widget."""
+
+    def __init__(self, widget: Any) -> None:
+        self._widget = widget
+
+    def edit_code(
+        self,
+        *,
+        initial_content: str,
+        title: str,
+        callback: Callable[[str], None],
+        use_external: bool,
+        declaration_type: type[Any] | None,
+        code_data: dict[str, Any],
+    ) -> None:
+        editor_service = SimpleCodeEditorService(self._widget)
+        editor_service.edit_code(
+            initial_content=initial_content,
+            title=title,
+            callback=callback,
+            use_external=use_external,
+            declaration_type=declaration_type,
+            code_data=code_data,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ManagerItemAccess:
+    """Owns manager backing-list access, item codecs, and scope caching."""
+
+    manager: Any
+    scope_cache: dict[int, str]
+    state_binding: ManagerStateBinding
+    item_hooks: ManagerItemHooks
+
+    @classmethod
+    def from_manager(
+        cls,
+        manager: Any,
+        scope_cache: dict[int, str],
+    ) -> "ManagerItemAccess":
+        binding = manager.STATE_BINDING
+        if binding is None:
+            raise NotImplementedError("Manager subclass must declare STATE_BINDING")
+
+        hooks = manager.ITEM_HOOKS
+        if not isinstance(hooks, ManagerItemHooks):
+            raise TypeError(
+                "ITEM_HOOKS must be ManagerItemHooks, "
+                f"got {type(hooks).__name__}."
+            )
+
+        return cls(
+            manager=manager,
+            scope_cache=scope_cache,
+            state_binding=binding,
+            item_hooks=hooks,
+        )
+
+    def item_from_list_item(self, list_item: QListWidgetItem) -> Any:
+        data = list_item.data(Qt.ItemDataRole.UserRole)
+        return self.item_hooks.item_from_list_data(
+            data,
+            self.state_binding.items(self.manager),
+        )
+
+    def clear_scope_cache(self) -> None:
+        self.scope_cache.clear()
+
+    def scope_for_item(self, item: Any) -> str:
+        item_id = id(item)
+        if item_id not in self.scope_cache:
+            self.scope_cache[item_id] = self.manager._get_scope_for_item(item) or ""
+        return self.scope_cache[item_id]
+
+    def list_item_scope_id(self, item: Any, index: int) -> Optional[str]:
+        return self.manager._get_item_scope_id(item, index)
+
+    def list_item_scope(self, item: Any, index: int) -> Optional[tuple[str, Any]]:
+        item_type = self.manager.SCOPE_ITEM_TYPE
+        if item_type is None:
+            return None
+
+        scope_id = self.list_item_scope_id(item, index)
+        return (scope_id, item_type) if scope_id else None
+
+
 SEGMENTS_ROLE = LAYOUT_ROLE
 
 logger = logging.getLogger(__name__)
