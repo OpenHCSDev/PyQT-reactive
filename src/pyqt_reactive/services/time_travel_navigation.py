@@ -16,7 +16,7 @@ from formbridge.services.function_navigation import (
     build_function_token_field_path,
     is_function_field_path,
 )
-from pyqt_reactive.services.scope_window_navigation import ScopeWindowNavigationService
+from pyqt_reactive.services.scope_window_navigation import navigate_scope_window
 from pyqt_reactive.services.window_navigation import WindowNavigationRequest
 
 logger = logging.getLogger(__name__)
@@ -201,7 +201,7 @@ class TimeTravelNavigator:
                 scope=request.scope_id,
                 field_path=field_path,
             ):
-                result = ScopeWindowNavigationService.navigate(
+                result = navigate_scope_window(
                     WindowNavigationRequest(
                         scope_id=request.scope_id,
                         object_state=request.object_state,

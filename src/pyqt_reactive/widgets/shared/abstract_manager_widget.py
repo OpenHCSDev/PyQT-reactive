@@ -50,8 +50,9 @@ from formbridge.managers.item_hooks import ManagerItemHooks
 from formbridge.managers.preview_formatting import ManagerPreviewFieldFormatter
 from formbridge.managers.state_binding import ManagerStateBinding
 from pyqt_reactive.widgets.shared.manager_list_updater import (
-    ManagerListUpdater,
     ManagerListUpdateOperations,
+    refresh_manager_list_scopes,
+    update_manager_list,
 )
 from formbridge.managers.time_travel_binding import ManagerTimeTravelBinding
 from formbridge.managers.action_controller import (
@@ -418,7 +419,6 @@ class AbstractManagerWidget(
             signature_diff_fields=self._list_visual_state.signature_diff_fields,
             scope_for_item=self._item_access.scope_for_item,
         )
-        self._list_updater = ManagerListUpdater()
         self._time_travel_binding = ManagerTimeTravelBinding(self, self._item_access)
         self._action_controller = ManagerActionController()
         self._selection_controller = ManagerSelectionController()
@@ -703,7 +703,7 @@ class AbstractManagerWidget(
         4. Post-update hook (auto-select first if needed)
         5. Update button states
         """
-        self._list_updater.update(self._list_update_operations())
+        update_manager_list(self._list_update_operations())
 
     def queue_list_scope_visual_update(
         self,
@@ -729,7 +729,7 @@ class AbstractManagerWidget(
         }
         scope_ids = set(changed_paths_by_scope)
         self._pending_list_visual_scope_ids.clear()
-        refreshed = self._list_updater.refresh_scopes(
+        refreshed = refresh_manager_list_scopes(
             self._list_update_operations(),
             scope_ids,
             changed_paths_by_scope,

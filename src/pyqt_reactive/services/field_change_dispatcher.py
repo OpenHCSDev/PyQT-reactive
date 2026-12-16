@@ -54,294 +54,112 @@ class FieldDispatchContext:
         )
 
 
-class DispatchReentrancyGuard:
-    """Owns dispatch-entry state for one source manager."""
+def _update_source_state(context: FieldDispatchContext) -> set[str]:
+    """Apply the edited value to ObjectState and sync the source widget."""
+    from objectstate import ObjectStateRegistry
 
-    def log_start(self, event: FieldChangeEvent) -> None:
-        if not DEBUG_DISPATCHER:
-            return
-        reset_tag = " [RESET]" if event.is_reset else ""
-        source = event.source_manager
-        logger.info(
-            "🚀 DISPATCH%s: %s.%s = %s",
-            reset_tag,
-            source.field_id,
-            event.field_name,
-            repr(event.value)[:50],
+    if context.source.before_mutation is not None:
+        context.source.before_mutation()
+    if context.event.is_reset:
+        changed_paths = context.source.state.update_parameter(
+            context.field_path.value,
+            context.event.value,
         )
-
-    def enter(self, source: "ParameterFormManager") -> bool:
-        if source._dispatching:
-            if DEBUG_DISPATCHER:
-                logger.warning(
-                    "🚫 DISPATCH BLOCKED: %s already dispatching (reentrancy guard)",
-                    source.field_id,
-                )
-            return False
-        source._dispatching = True
-        return True
-
-    def is_reset_blocked(self, event: FieldChangeEvent) -> bool:
-        source = event.source_manager
-        if not source._in_reset or event.is_reset:
-            return False
-        if DEBUG_DISPATCHER:
-            logger.warning(
-                "🚫 DISPATCH BLOCKED: %s has _in_reset=True",
-                source.field_id,
-            )
-        return True
-
-    def exit(self, source: "ParameterFormManager") -> None:
-        source._dispatching = False
-
-
-class SourceStateUpdateStage:
-    """Applies the edited value to ObjectState and syncs the source widget."""
-
-    def run(self, context: FieldDispatchContext) -> set[str]:
-        # ObjectState.update_parameter() enforces the invariant:
-        # state mutation -> global cache invalidation.
-        from objectstate import ObjectStateRegistry
-
-        if context.source.before_mutation is not None:
-            context.source.before_mutation()
-        if context.event.is_reset:
+    else:
+        with ObjectStateRegistry.defer_live_invalidations():
             changed_paths = context.source.state.update_parameter(
                 context.field_path.value,
                 context.event.value,
             )
-        else:
-            with ObjectStateRegistry.defer_live_invalidations():
-                changed_paths = context.source.state.update_parameter(
-                    context.field_path.value,
-                    context.event.value,
-                )
-        context.source.sync_after_model_field_change(
-            context.event.field_name,
-            changed_paths=changed_paths,
-        )
+    context.source.sync_after_model_field_change(
+        context.event.field_name,
+        changed_paths=changed_paths,
+    )
+    if DEBUG_DISPATCHER:
+        reset_note = " (reset to None)" if context.event.is_reset else ""
+        logger.info("  ✅ Updated state.parameters[%s]%s", context.field_path.value, reset_note)
+    return changed_paths
+
+
+def _refresh_sibling_placeholders(context: FieldDispatchContext) -> None:
+    """Refresh inherited placeholders in sibling forms under the same parent."""
+    parent = context.source._parent_manager
+    if parent is None:
         if DEBUG_DISPATCHER:
-            reset_note = " (reset to None)" if context.event.is_reset else ""
-            logger.info(
-                "  ✅ Updated state.parameters[%s]%s",
-                context.field_path.value,
-                reset_note,
-            )
-        return changed_paths
+            logger.info("  ℹ️  No parent manager (root-level field)")
+        return
 
+    field_name = context.event.field_name
+    if DEBUG_DISPATCHER:
+        logger.info("  🔍 Looking for siblings with field %r in %s", field_name, parent.field_id)
+        logger.info("  🔍 Parent has %d nested managers: %s", len(parent.nested_managers), list(parent.nested_managers.keys()))
 
-class SiblingPlaceholderRefreshStage:
-    """Refreshes inherited placeholders in sibling forms under the same parent."""
-
-    def run(self, context: FieldDispatchContext) -> None:
-        parent = context.source._parent_manager
-        if parent is None:
-            if DEBUG_DISPATCHER:
-                logger.info("  ℹ️  No parent manager (root-level field)")
-            return
-
-        if DEBUG_DISPATCHER:
-            logger.info(
-                "  🔍 Looking for siblings with field %r in %s",
-                context.event.field_name,
-                parent.field_id,
-            )
-            logger.info(
-                "  🔍 Parent has %d nested managers: %s",
-                len(parent.nested_managers),
-                list(parent.nested_managers.keys()),
-            )
-
-        siblings_refreshed = 0
-        for name, sibling in parent.nested_managers.items():
-            if self._refresh_sibling_if_affected(context, name, sibling):
-                siblings_refreshed += 1
-
-        if DEBUG_DISPATCHER:
-            logger.info("  ✅ Refreshed %d sibling(s)", siblings_refreshed)
-
-    def _refresh_sibling_if_affected(
-        self,
-        context: FieldDispatchContext,
-        name: str,
-        sibling: "ParameterFormManager",
-    ) -> bool:
+    siblings_refreshed = 0
+    for name, sibling in parent.nested_managers.items():
         if sibling is context.source:
             if DEBUG_DISPATCHER:
                 logger.debug("    ⏭️  Skipping %s (is source)", name)
-            return False
-
-        has_field = context.event.field_name in sibling.widgets
+            continue
+        has_field = field_name in sibling.widgets
         if DEBUG_DISPATCHER:
-            self._log_sibling_match(name, sibling, has_field)
-
+            sibling_type = "None" if sibling.object_instance is None else type(sibling.object_instance).__name__
+            logger.info("    🔍 Sibling %s: type=%s, has_field=%s", name, sibling_type, has_field)
         if not has_field:
-            return False
+            continue
+        _refresh_single_sibling_field(sibling, field_name)
+        siblings_refreshed += 1
 
-        self._refresh_single_field(sibling, context.event.field_name)
-        return True
+    if DEBUG_DISPATCHER:
+        logger.info("  ✅ Refreshed %d sibling(s)", siblings_refreshed)
 
-    def _log_sibling_match(
-        self,
-        name: str,
-        sibling: "ParameterFormManager",
-        has_field: bool,
-    ) -> None:
-        if sibling.object_instance is None:
-            sibling_type = "None"
-        else:
-            sibling_type = type(sibling.object_instance).__name__
-        logger.info(
-            "    🔍 Sibling %s: type=%s, has_field=%s",
-            name,
-            sibling_type,
-            has_field,
-        )
 
-    def _refresh_single_field(self, manager: "ParameterFormManager", field_name: str) -> None:
+def _refresh_single_sibling_field(manager: "ParameterFormManager", field_name: str) -> None:
+    if DEBUG_DISPATCHER:
+        logger.info("      🔄 _refresh_single_field: %s.%s", manager.field_id, field_name)
+    if field_name not in manager.widgets:
         if DEBUG_DISPATCHER:
-            logger.info(f"      🔄 _refresh_single_field: {manager.field_id}.{field_name}")
-
-        if field_name not in manager.widgets:
-            if DEBUG_DISPATCHER:
-                logger.warning(f"      ⏭️  Field {field_name} not in widgets, skipping")
-            return
-
-        # FIX: Check current value instead of _user_set_fields.
-        # Even if a field is in _user_set_fields, if its value is None it should
-        # show a placeholder (inherited from parent). This is critical for code-mode
-        # which sets all fields (adding them to _user_set_fields) but many have None
-        # values that should display as placeholders.
-        current_value = manager.parameters.get(field_name)
-        if current_value is not None:
-            if DEBUG_DISPATCHER:
-                logger.info(
-                    f"      ⏭️  Field {field_name} has concrete value ({type(current_value).__name__}), skipping placeholder refresh"
-                )
-            return
-
+            logger.warning("      ⏭️  Field %s not in widgets, skipping", field_name)
+        return
+    current_value = manager.parameters.get(field_name)
+    if current_value is not None:
         if DEBUG_DISPATCHER:
-            logger.info(f"      ✅ Refreshing placeholder for {manager.field_id}.{field_name}")
-
-        manager._parameter_ops_service.refresh_single_placeholder(manager, field_name)
-
-
-class LiveContextNotificationStage:
-    """Broadcasts ObjectState live-context changes to form/list listeners."""
-
-    DEBOUNCE_MS = 0
-
-    def __init__(self) -> None:
-        self._timer = None
-
-    def run(self, context: FieldDispatchContext) -> None:
-        # Do not block the source root here: live placeholder/list refreshes are
-        # read-only, and the source window also needs to repaint inherited values
-        # affected by this edit.
-        if context.event.is_reset:
-            self.flush()
-            return
-
-        if not self._schedule_debounced_flush():
-            self.flush()
-
-    def _schedule_debounced_flush(self) -> bool:
-        try:
-            from PySide6.QtCore import QCoreApplication, QTimer
-        except Exception:
-            return False
-
-        if QCoreApplication.instance() is None:
-            return False
-
-        if self._timer is None:
-            self._timer = QTimer()
-            self._timer.setSingleShot(True)
-            self._timer.timeout.connect(self.flush)
-        self._timer.start(self.DEBOUNCE_MS)
-        return True
-
-    def flush(self) -> None:
-        from objectstate import ObjectStateRegistry
-
-        ObjectStateRegistry.flush_deferred_invalidations()
-        ObjectStateRegistry._notify_change()
-        if DEBUG_DISPATCHER:
-            logger.info(
-                "  📣 Notified %d listeners",
-                len(ObjectStateRegistry._change_callbacks),
-            )
+            logger.info("      ⏭️  Field %s has concrete value (%s), skipping placeholder refresh", field_name, type(current_value).__name__)
+        return
+    if DEBUG_DISPATCHER:
+        logger.info("      ✅ Refreshing placeholder for %s.%s", manager.field_id, field_name)
+    manager._parameter_ops_service.refresh_single_placeholder(manager, field_name)
 
 
-class EnabledFieldStyleStage:
-    """Keeps the special enabled field's visuals in sync with model changes."""
+def _emit_root_signals(context: FieldDispatchContext) -> None:
+    """Emit root-manager signals consumed by editor and cross-window listeners."""
+    logger.debug("🔔 DISPATCHER: Emitting parameter_changed from root")
+    logger.debug("  source.field_id=%s", context.source.field_id)
+    logger.debug("  root.field_id=%s", context.root.field_id)
+    logger.debug("  event.field_name=%s", context.event.field_name)
+    logger.debug("  field_path=%s", context.field_path.value)
+    logger.debug("  value type=%s", type(context.event.value).__name__)
 
-    def run(self, context: FieldDispatchContext) -> None:
-        if context.event.field_name != "enabled":
-            return
-        context.source.sync_enabled_field_visuals(context.event.value)
-        if DEBUG_DISPATCHER:
-            logger.info("  ✅ Applied enabled styling")
+    context.root.parameter_changed.emit(context.field_path.value, context.event.value)
+    logger.debug("  ✅ Emitted parameter_changed(%s, ...) from root", context.field_path.value)
 
-
-class RootSignalStage:
-    """Emits root-manager signals consumed by editor and cross-window listeners."""
-
-    def run(self, context: FieldDispatchContext) -> None:
-        logger.debug("🔔 DISPATCHER: Emitting parameter_changed from root")
-        logger.debug("  source.field_id=%s", context.source.field_id)
-        logger.debug("  root.field_id=%s", context.root.field_id)
-        logger.debug("  event.field_name=%s", context.event.field_name)
-        logger.debug("  field_path=%s", context.field_path.value)
-        logger.debug("  value type=%s", type(context.event.value).__name__)
-
-        context.root.parameter_changed.emit(context.field_path.value, context.event.value)
-        logger.debug(
-            "  ✅ Emitted parameter_changed(%s, ...) from root",
-            context.field_path.value,
-        )
-
-        self._emit_cross_window(context)
-
-    def _emit_cross_window(self, context: FieldDispatchContext) -> None:
-        root_manager = context.root
-        full_path = context.field_path.value
-        logger.debug(
-            f"  🔍 _emit_cross_window: checking should_skip_updates() for {root_manager.field_id}"
-        )
-        logger.debug(
-            f"    state._in_reset={root_manager.state._in_reset}, state._block_cross_window_updates={root_manager.state._block_cross_window_updates}"
-        )
-        if root_manager.state.should_skip_updates():
-            logger.warning(
-                f"  🚫 Cross-window BLOCKED: _should_skip_updates()=True for {root_manager.field_id}"
-            )
-            return
-
-        # REMOVED: update_thread_local_global_config() call
-        # Thread-local should ONLY be updated on SAVE, not on every keystroke!
-        # Descendants (plates, steps) should see the SAVED global config, not unsaved edits.
-
-        logger.debug(
-            f"  📡 Emitting context_changed: scope={root_manager.scope_id}, path={full_path}"
-        )
-        root_manager.context_changed.emit(root_manager.scope_id or "", full_path)
-        logger.debug("  ✅ context_changed emitted")
+    root_manager = context.root
+    full_path = context.field_path.value
+    if root_manager.state.should_skip_updates():
+        logger.warning("  🚫 Cross-window BLOCKED: _should_skip_updates()=True for %s", root_manager.field_id)
+        return
+    logger.debug("  📡 Emitting context_changed: scope=%s, path=%s", root_manager.scope_id, full_path)
+    root_manager.context_changed.emit(root_manager.scope_id or "", full_path)
+    logger.debug("  ✅ context_changed emitted")
 
 
 class FieldChangeDispatcher:
     """Singleton coordinator for all field changes."""
 
     _instance = None
+    _LIVE_CONTEXT_DEBOUNCE_MS = 0
 
     def __init__(self) -> None:
-        self._guard = DispatchReentrancyGuard()
-        self._source_state_update = SourceStateUpdateStage()
-        self._sibling_placeholder_refresh = SiblingPlaceholderRefreshStage()
-        self._live_context_notification = LiveContextNotificationStage()
-        self._enabled_field_style = EnabledFieldStyleStage()
-        self._root_signals = RootSignalStage()
+        self._live_context_timer = None
 
     @classmethod
     def instance(cls) -> "FieldChangeDispatcher":
@@ -352,13 +170,20 @@ class FieldChangeDispatcher:
     def dispatch(self, event: FieldChangeEvent) -> None:
         """Handle a field change event."""
         source = event.source_manager
-        self._guard.log_start(event)
+        if DEBUG_DISPATCHER:
+            reset_tag = " [RESET]" if event.is_reset else ""
+            logger.info("🚀 DISPATCH%s: %s.%s = %s", reset_tag, source.field_id, event.field_name, repr(event.value)[:50])
 
-        if not self._guard.enter(source):
+        if source._dispatching:
+            if DEBUG_DISPATCHER:
+                logger.warning("🚫 DISPATCH BLOCKED: %s already dispatching (reentrancy guard)", source.field_id)
             return
+        source._dispatching = True
 
         try:
-            if self._guard.is_reset_blocked(event):
+            if source._in_reset and not event.is_reset:
+                if DEBUG_DISPATCHER:
+                    logger.warning("🚫 DISPATCH BLOCKED: %s has _in_reset=True", source.field_id)
                 return
 
             logger.debug(
@@ -376,17 +201,46 @@ class FieldChangeDispatcher:
                 field_path=context.field_path.value,
                 reset=context.event.is_reset,
             )
-            self._source_state_update.run(context)
-            self._sibling_placeholder_refresh.run(context)
-            self._live_context_notification.run(context)
-            self._enabled_field_style.run(context)
-            self._root_signals.run(context)
+            _update_source_state(context)
+            _refresh_sibling_placeholders(context)
+            self._notify_live_context(context)
+            if context.event.field_name == "enabled":
+                context.source.sync_enabled_field_visuals(context.event.value)
+                if DEBUG_DISPATCHER:
+                    logger.info("  ✅ Applied enabled styling")
+            _emit_root_signals(context)
 
         except Exception:
             self._flush_pending_invalidations_after_failure()
             raise
         finally:
-            self._guard.exit(source)
+            source._dispatching = False
+
+    def _notify_live_context(self, context: FieldDispatchContext) -> None:
+        if context.event.is_reset or not self._schedule_debounced_flush():
+            self._flush_live_context()
+
+    def _schedule_debounced_flush(self) -> bool:
+        try:
+            from PySide6.QtCore import QCoreApplication, QTimer
+        except Exception:
+            return False
+        if QCoreApplication.instance() is None:
+            return False
+        if self._live_context_timer is None:
+            self._live_context_timer = QTimer()
+            self._live_context_timer.setSingleShot(True)
+            self._live_context_timer.timeout.connect(self._flush_live_context)
+        self._live_context_timer.start(self._LIVE_CONTEXT_DEBOUNCE_MS)
+        return True
+
+    def _flush_live_context(self) -> None:
+        from objectstate import ObjectStateRegistry
+
+        ObjectStateRegistry.flush_deferred_invalidations()
+        ObjectStateRegistry._notify_change()
+        if DEBUG_DISPATCHER:
+            logger.info("  📣 Notified %d listeners", len(ObjectStateRegistry._change_callbacks))
 
     def _flush_pending_invalidations_after_failure(self) -> None:
         """Do not let a failed dispatch leak deferred cache invalidations."""

@@ -106,10 +106,13 @@ class HelpContext:
 
     def show_help(self, parent_widget: QWidget) -> bool:
         """Show the help target or parameter documentation if this context has one."""
-        from pyqt_reactive.windows.help_window_manager import HelpWindowManager
+        from pyqt_reactive.windows.help_window_manager import (
+            show_docstring_help,
+            show_parameter_help,
+        )
 
         if self.param_name:
-            HelpWindowManager.show_parameter_help(
+            show_parameter_help(
                 self.param_name,
                 self.resolved_param_description,
                 self.param_type,
@@ -118,7 +121,7 @@ class HelpContext:
             )
             return True
         if self.help_target:
-            HelpWindowManager.show_docstring_help(self.help_target, parent=parent_widget)
+            show_docstring_help(self.help_target, parent=parent_widget)
             return True
         return False
 
@@ -556,7 +559,7 @@ class ProvenanceNavigationMixin:
             return
 
         from pyqt_reactive.services.scope_window_navigation import (
-            ScopeWindowNavigationService,
+            navigate_scope_window,
         )
         from pyqt_reactive.services.window_navigation import WindowNavigationRequest
 
@@ -565,7 +568,7 @@ class ProvenanceNavigationMixin:
         if current_window is not None:
             avoid_widgets = (current_window,)
 
-        result = ScopeWindowNavigationService.navigate(
+        result = navigate_scope_window(
             WindowNavigationRequest(
                 scope_id=source_scope_id,
                 field_path=target_path,

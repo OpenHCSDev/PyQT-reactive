@@ -8,7 +8,7 @@ def test_scope_route_preserves_requested_scope_for_registered_driver(qapp) -> No
 
     from pyqt_reactive.services.scope_window_factory import ScopeWindowRegistry
     from pyqt_reactive.services.scope_window_navigation import (
-        ScopeWindowNavigationService,
+        navigate_scope_window,
     )
     from pyqt_reactive.services.window_manager import WindowManager
     from pyqt_reactive.services.window_navigation import (
@@ -33,7 +33,7 @@ def test_scope_route_preserves_requested_scope_for_registered_driver(qapp) -> No
     )
 
     try:
-        result = ScopeWindowNavigationService.navigate(
+        result = navigate_scope_window(
             WindowNavigationRequest(
                 scope_id="declared_scope",
                 field_path="nested.value",
