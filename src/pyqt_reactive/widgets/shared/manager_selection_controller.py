@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from formbridge.managers.selection_controller import ManagerListSurface
-from PySide6.QtCore import QItemSelectionModel, QSignalBlocker
+from PySide6.QtCore import QItemSelectionModel
 
 
 class QtManagerListSurface(ManagerListSurface):
@@ -32,12 +32,6 @@ class QtManagerListSurface(ManagerListSurface):
         self._list_widget.setCurrentItem(
             row_item, QItemSelectionModel.SelectionFlag.ClearAndSelect
         )
-
-    def restore_row_item(self, row_item: Any) -> None:
-        with QSignalBlocker(self._list_widget):
-            self._list_widget.setCurrentItem(
-                row_item, QItemSelectionModel.SelectionFlag.ClearAndSelect
-            )
 
     def scroll_to_row_item(self, row_item: Any) -> None:
         self._list_widget.scrollToItem(row_item)

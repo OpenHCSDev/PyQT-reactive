@@ -13,12 +13,11 @@ with many more flash elements where instanced rendering may pay off.
 """
 
 import logging
-import struct
 from typing import Dict, List, Optional, Set
 import numpy as np
 
 try:
-    from PySide6.QtWidgets import QWidget, QMainWindow, QDialog, QApplication
+    from PySide6.QtWidgets import QWidget, QMainWindow, QDialog
     from PySide6.QtOpenGLWidgets import QOpenGLWidget
     from PySide6.QtOpenGL import QOpenGLShaderProgram, QOpenGLShader, QOpenGLBuffer, QOpenGLVertexArrayObject
     from PySide6.QtGui import QSurfaceFormat, QOpenGLContext, QMatrix4x4, QOffscreenSurface
@@ -118,11 +117,6 @@ class _SharedGLContextManager:
         if self._format is None:
             self._initialize()
         return self._format
-
-
-def prewarm_opengl() -> None:
-    """Pre-warm OpenGL at app startup. Call from main window init."""
-    _SharedGLContextManager.prewarm()
 
 # Vertex shader: Transform rectangle corners
 VERTEX_SHADER = """

@@ -418,23 +418,3 @@ class HelpWindowManager:
             QMessageBox.warning(parent, "Help Error", f"Failed to show help: {error}")
 
 
-class HelpableWidget:
-    """Mixin class to add help functionality to PySide6 widgets - mirrors Textual TUI."""
-
-    def show_function_help(self, target: Callable | type) -> None:
-        """Show help window for a function or class."""
-        HelpWindowManager.show_docstring_help(target, parent=self)
-
-    def show_parameter_help(
-        self,
-        param_name: str,
-        param_description: str,
-        param_type: type | None = None,
-    ) -> None:
-        """Show help window for a parameter."""
-        HelpWindowManager.show_parameter_help(
-            param_name,
-            param_description,
-            param_type,
-            parent=self,
-        )

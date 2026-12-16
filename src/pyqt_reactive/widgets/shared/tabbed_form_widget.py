@@ -230,17 +230,6 @@ class TabbedFormWidget(QWidget):
         """Forward parameter changes from child PFMs to aggregate signal."""
         self.parameter_changed.emit(param_name, value)
 
-    def get_all_forms(self) -> List[ParameterFormManager]:
-        """
-        Get all ParameterFormManager instances (shared + tabs).
-
-        Returns:
-            List of all PFM instances in this widget
-        """
-        all_forms = list(self.shared_forms)
-        all_forms.extend(self.tab_forms)  # tab_forms is now a flat list of PFMs
-        return all_forms
-
     def get_tab_form(self, tab_index: int) -> Optional[ParameterFormManager]:
         """
         Get PFM for a specific tab.
@@ -255,11 +244,3 @@ class TabbedFormWidget(QWidget):
             return self.tab_forms[tab_index]
         return None
 
-    def get_current_tab_form(self) -> Optional[ParameterFormManager]:
-        """
-        Get PFM for the currently selected tab.
-
-        Returns:
-            PFM instance for the current tab, or None
-        """
-        return self.get_tab_form(self.tab_widget.currentIndex())

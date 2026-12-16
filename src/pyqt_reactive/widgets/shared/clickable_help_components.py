@@ -229,26 +229,6 @@ class ClickableFunctionTitle(ClickableHelpLabel):
         self.setFont(font)
 
 
-class ClickableParameterLabel(ClickableHelpLabel):
-    """PySide6 clickable parameter label that shows parameter documentation - mirrors Textual TUI."""
-
-    def __init__(self, param_name: str, param_description: str = None,
-                 param_type: type = None, color_scheme: Optional[ColorScheme] = None, parent=None):
-        # Format parameter name nicely
-        display_name = param_name.replace('_', ' ').title()
-
-        super().__init__(
-            text=display_name,
-            help_context=HelpContext(
-                param_name=param_name,
-                param_description=param_description,
-                param_type=param_type,
-                color_scheme=color_scheme,
-                parent=parent,
-            ),
-        )
-
-
 class HelpIndicator(QLabel, FlashMaskRectProvider, metaclass=PyQtWidgetMeta):
     """PySide6 simple help indicator that can be added next to any widget - mirrors Textual TUI."""
     
@@ -841,34 +821,6 @@ class LabelWithHelp(QWidget):
         self._label.setText(self._dirty_label_state.display_text())
 
 
-class FunctionTitleWithHelp(QWidget):
-    """PySide6 function title with integrated help - mirrors Textual TUI ClickableFunctionTitle."""
-
-    def __init__(self, func: Callable, index: int = None,
-                 color_scheme: Optional[ColorScheme] = None, parent=None,
-                 scope_accent_color=None):
-        super().__init__(parent)
-
-        # Initialize color scheme
-        self.color_scheme = color_scheme or ColorScheme()
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
-
-        title_label = QLabel(CallableTitleAuthority.format(func, index))
-        title_font = QFont()
-        title_font.setBold(True)
-        title_label.setFont(title_font)
-        layout.addWidget(title_label)
-
-        # Help button
-        help_btn = HelpButtonFactory.create_title_icon(func, self.color_scheme, scope_accent_color, self)
-        layout.addWidget(help_btn)
-
-        layout.addStretch()
-
-
 class GroupBoxWithHelp(
     FlashableGroupBox,
     DirtyMarkerSettable,
@@ -1185,10 +1137,6 @@ class GroupBoxWithHelp(
 
         This keeps the widget left-aligned with the title/help button.
         """
-        self.title_layout.add_inline_widget(widget)
-
-    def addTitleWidgetAfterLabel(self, widget):
-        """Add widget immediately after the title label."""
         self.title_layout.add_inline_widget(widget)
 
     def addEnableableWidgets(self, enabled_checkbox, reset_button=None, provenance_button=None):

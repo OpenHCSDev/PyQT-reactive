@@ -514,17 +514,9 @@ class AbstractManagerWidget(
         """Return bound dynamic action resolvers keyed by button action id."""
         return {}
 
-    def action_delete(self) -> None:
-        """Delete selected items through the manager action controller."""
-        self._action_controller.delete_selected(self._action_operations())
-
     def action_edit(self) -> None:
         """Edit the first selected item through the manager action controller."""
         self._action_controller.edit_selected(self._action_operations())
-
-    def action_code(self) -> None:
-        """Open the code editor through the manager action controller."""
-        self._action_controller.open_code_editor(self._action_operations())
 
     def _handle_edited_code(self, code: str) -> None:
         """Execute edited code through the manager action controller."""
@@ -851,10 +843,6 @@ class AbstractManagerWidget(
             context=self,
             manager_header=self.manager_header,
         )
-
-    def _find_main_window(self):
-        """Return the main window owned by the required service adapter."""
-        return self.service_adapter.main_window
 
     @property
     def has_list_navigation_items(self) -> bool:

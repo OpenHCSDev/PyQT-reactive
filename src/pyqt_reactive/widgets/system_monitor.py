@@ -15,7 +15,7 @@ from functools import partial
 from typing import Optional
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QFrame, QGridLayout, QSizePolicy, QPushButton, QSplitter
+    QWidget, QVBoxLayout, QLabel, QFrame, QGridLayout, QSizePolicy, QSplitter
 )
 from PySide6.QtCore import QTimer, Signal, Qt
 from PySide6.QtGui import QFont, QResizeEvent
@@ -523,28 +523,8 @@ class SystemMonitorWidget(QWidget):
         """Handle button actions declaratively."""
         self._action_executors[action_id]()
     
-    def _force_refresh(self):
-        """Force an immediate refresh of system metrics."""
-        logger.debug("Force refresh requested")
         # The persistent monitor updates automatically, but we could add
         # immediate refresh logic here if needed
-    
-    def create_ascii_widget(self) -> QWidget:
-        """Create the ASCII art widget for the bottom."""
-        widget = QWidget()
-        layout = QHBoxLayout(widget)
-        layout.setContentsMargins(0, 0, 0, 0)
-        
-        # ASCII header
-        self.header_label = QLabel(self.get_ascii_header())
-        self.header_label.setObjectName("header_label")
-        font = QFont("Courier", 10)
-        font.setBold(True)
-        self.header_label.setFont(font)
-        self.header_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.header_label)
-        
-        return widget
 
     def create_info_panel(self) -> QWidget:
         """Create a system information panel matching AbstractManagerWidget styling."""
@@ -791,26 +771,6 @@ class SystemMonitorWidget(QWidget):
                 pass
         except Exception:
             pass
-    
-    def create_layout_toggle_button(self) -> QPushButton:
-        """
-        Create a toggle button for switching graph layouts.
-        This button is meant to be added to the main window's status bar.
-
-        Returns:
-            QPushButton configured for layout toggling
-        """
-        self.layout_toggle_button = QPushButton("⬍ Stack")
-        self.layout_toggle_button.setMaximumWidth(80)
-        self.layout_toggle_button.setMaximumHeight(24)
-        self.layout_toggle_button.setToolTip("Toggle between side-by-side and stacked layout")
-        self.layout_toggle_button.clicked.connect(self.toggle_graph_layout)
-
-        # Style the button to match parameter form manager style
-        button_styles = self.color_scheme.styles.generate_config_button_styles()
-        self.layout_toggle_button.setStyleSheet(button_styles["reset"])
-
-        return self.layout_toggle_button
 
     def toggle_graph_layout(self):
         """Toggle between side-by-side and stacked graph layouts."""

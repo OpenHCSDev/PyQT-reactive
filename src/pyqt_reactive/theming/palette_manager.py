@@ -117,23 +117,6 @@ class PaletteManager:
         
         logger.debug("Applied color scheme palette to application")
     
-    def restore_original_palette(self, app: Optional[QApplication] = None):
-        """
-        Restore the original application palette.
-        
-        Args:
-            app: QApplication instance (uses QApplication.instance() if None)
-        """
-        if app is None:
-            app = QApplication.instance()
-        
-        if app is None or self._original_palette is None:
-            logger.warning("Cannot restore original palette")
-            return
-        
-        app.setPalette(self._original_palette)
-        logger.debug("Restored original application palette")
-    
 class ThemeManager:
     """
     High-level theme management for the entire application.
@@ -218,25 +201,6 @@ class ThemeManager:
             callback: Function to call with new color scheme
         """
         self._theme_change_callbacks.append(callback)
-    
-    def unregister_theme_change_callback(self, callback):
-        """
-        Unregister a theme change callback.
-        
-        Args:
-            callback: Function to remove from callbacks
-        """
-        if callback in self._theme_change_callbacks:
-            self._theme_change_callbacks.remove(callback)
-    
-    def get_current_style_sheet(self) -> str:
-        """
-        Get the current complete application style sheet.
-        
-        Returns:
-            str: Complete QStyleSheet for current theme
-        """
-        return self.color_scheme.styles.generate_complete_application_style()
 
     def get_native_control_style_sheet(self) -> str:
         """Return application chrome styles that do not alter form geometry."""
@@ -248,32 +212,3 @@ class ThemeManager:
 
         return self.color_scheme.styles.generate_application_control_style()
     
-    def load_theme_from_config(self, config_path: str) -> bool:
-        """
-        Load and apply theme from configuration file.
-        
-        Args:
-            config_path: Path to JSON configuration file
-            
-        Returns:
-            bool: True if successful, False otherwise
-        """
-        try:
-            color_scheme = ColorScheme.load_color_scheme_from_config(config_path)
-            self.apply_color_scheme(color_scheme)
-            return True
-        except Exception as e:
-            logger.error(f"Failed to load theme from {config_path}: {e}")
-            return False
-    
-    def save_current_theme(self, config_path: str) -> bool:
-        """
-        Save current theme to configuration file.
-        
-        Args:
-            config_path: Path to save JSON configuration file
-            
-        Returns:
-            bool: True if successful, False otherwise
-        """
-        return self.color_scheme.save_to_json(config_path)

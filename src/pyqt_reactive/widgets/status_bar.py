@@ -230,37 +230,6 @@ class StatusBarWidget(QWidget):
         
         logger.debug(f"Status updated: {message} ({status_type})")
     
-    def set_operation(self, operation: str):
-        """
-        Set current operation description.
-        
-        Args:
-            operation: Operation description
-        """
-        self.current_operation = operation
-        if self.operation_label:
-            self.operation_label.setText(operation)
-        
-        logger.debug(f"Operation updated: {operation}")
-    
-    def show_progress(self, value: int = 0, maximum: int = 100):
-        """
-        Show progress bar with value.
-        
-        Args:
-            value: Current progress value
-            maximum: Maximum progress value
-        """
-        self.progress_visible = True
-        self.progress_value = value
-        
-        if self.progress_bar:
-            self.progress_bar.setMaximum(maximum)
-            self.progress_bar.setValue(value)
-            self.progress_bar.setVisible(True)
-        
-        logger.debug(f"Progress shown: {value}/{maximum}")
-    
     def update_progress(self, value: int):
         """
         Update progress value.
@@ -273,18 +242,6 @@ class StatusBarWidget(QWidget):
         if self.progress_bar and self.progress_visible:
             self.progress_bar.setValue(value)
     
-    def hide_progress(self):
-        """Hide the progress bar."""
-        self.progress_visible = False
-        
-        if self.progress_bar:
-            self.progress_bar.setVisible(False)
-        
-        if self.operation_label:
-            self.operation_label.setText("")
-        
-        logger.debug("Progress hidden")
-    
     def update_status_display(self, message: str):
         """
         Update the status display.
@@ -294,26 +251,6 @@ class StatusBarWidget(QWidget):
         """
         if self.status_label:
             self.status_label.setText(message)
-    
-    def set_info_status(self, message: str):
-        """Set info status message."""
-        self.set_status(message, "info")
-    
-    def set_warning_status(self, message: str):
-        """Set warning status message."""
-        self.set_status(message, "warning")
-    
-    def set_error_status(self, message: str):
-        """Set error status message."""
-        self.set_status(message, "error")
-    
-    def set_success_status(self, message: str):
-        """Set success status message."""
-        self.set_status(message, "success")
-    
-    def clear_status(self):
-        """Clear status message."""
-        self.set_status("Ready", "info")
     
     def closeEvent(self, event):
         """Handle widget close event."""

@@ -24,7 +24,6 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 import inspect
 import sys
-from abc import ABC
 import logging
 from contextlib import contextmanager
 
@@ -421,19 +420,6 @@ class InitializationServiceCatalog:
     def lineage_for_generated(self, service_type: Type) -> Optional[GeneratedServiceLineage]:
         return self._lineage_by_generated.get(service_type)
 
-    def normalize_generated_service(self, service_or_output_type: Type) -> Type:
-        """Return the generated service type for a generated service or its output type."""
-        lineage = (
-            self.lineage_for_generated(service_or_output_type)
-            or self.lineage_for_output(service_or_output_type)
-        )
-        if lineage is None:
-            raise KeyError(
-                "Type is not part of the initialization service family: "
-                f"{service_or_output_type!r}"
-            )
-        return lineage.service_type
-
     def _create_service_type(self, spec: BuilderSpec) -> Type:
         """Create a service class with a .build() method and recorded lineage."""
         def build(*args, **kwargs) -> spec.output_type:
@@ -467,11 +453,6 @@ INITIALIZATION_SERVICES = InitializationServiceCatalog()
 # ============================================================================
 
 # Import service modules explicitly so the services package has no runtime export dispatch.
-import pyqt_reactive.services.widget_service as widget_service
-import pyqt_reactive.services.value_collection_service as value_collection_service
-import pyqt_reactive.services.signal_service as signal_service
-import pyqt_reactive.services.parameter_ops_service as parameter_ops_service
-import pyqt_reactive.services.enabled_field_styling_service as enabled_field_styling_service
 
 
 class ServiceRegistryMeta(type):

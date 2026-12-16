@@ -115,40 +115,6 @@ class WidgetMeta(ABCMeta):
         return new_class
 
 
-def get_widget_class(widget_id: str) -> Type:
-    """
-    Get widget class by ID.
-    
-    Args:
-        widget_id: The widget identifier (e.g., "line_edit")
-    
-    Returns:
-        The widget class
-    
-    Raises:
-        KeyError: If widget_id not registered
-    """
-    if widget_id not in WIDGET_IMPLEMENTATIONS:
-        raise KeyError(
-            f"No widget registered with ID '{widget_id}'. "
-            f"Available widgets: {list(WIDGET_IMPLEMENTATIONS.keys())}"
-        )
-    return WIDGET_IMPLEMENTATIONS[widget_id]
-
-
-def get_widget_capabilities(widget_class: Type) -> Set[Type]:
-    """
-    Get the ABCs that a widget class implements.
-    
-    Args:
-        widget_class: The widget class to query
-    
-    Returns:
-        Set of ABC classes the widget implements
-    """
-    return WIDGET_CAPABILITIES.get(widget_class, set())
-
-
 def list_widgets_with_capability(capability: Type) -> list[Type]:
     """
     Find all widgets that implement a specific ABC.

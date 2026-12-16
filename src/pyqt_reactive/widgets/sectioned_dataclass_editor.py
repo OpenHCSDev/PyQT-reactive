@@ -895,18 +895,8 @@ class SectionedDataclassEditor(
         chrome = self._form_chrome()
         return chrome.labels[chrome.child_identity(field_name)]
 
-    def child_field_reset_button(self, field_name: str) -> QPushButton:
-        chrome = self._form_chrome()
-        return chrome.reset_buttons[chrome.child_identity(field_name)]
-
     def child_field_navigation_target(self, field_name: str) -> QWidget | None:
         return self.chrome.navigation_target(field_name)
-
-    def child_field_section_group(self, field_name: str) -> QWidget:
-        target = self.child_field_navigation_target(field_name)
-        if target is None:
-            raise RuntimeError(f"Child section {field_name!r} is not rendered.")
-        return target
 
     def reset_inline_dataclass_fields(self) -> None:
         self.chrome.reset_children()
