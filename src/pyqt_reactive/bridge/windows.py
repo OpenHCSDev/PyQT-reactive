@@ -203,25 +203,21 @@ class WindowProjectionTarget:
     summary: UiWindowSummary
 
 
-class WindowProjectionResults:
-    """Shared agent-result fragments for UI window projection operations."""
+def _unknown_window_error(identity: UiWindowIdentity) -> AgentError:
+    return AgentError(
+        code="unknown_ui_window",
+        message=f"Unknown or closed UI window: {identity.window_id!r}",
+    )
 
-    @staticmethod
-    def unknown_window(identity: UiWindowIdentity) -> AgentError:
-        return AgentError(
-            code="unknown_ui_window",
-            message=f"Unknown or closed UI window: {identity.window_id!r}",
-        )
 
-    @staticmethod
-    def unsupported_navigation_target(request: UiWindowNavigateRequest) -> AgentError:
-        return AgentError(
-            code="ui_window_navigation_target_unsupported",
-            message=(
-                f"UI window {request.window_id!r} does not own the requested item or field target."
-            ),
-            path=request.field_path,
-        )
+def _unsupported_navigation_target_error(request: UiWindowNavigateRequest) -> AgentError:
+    return AgentError(
+        code="ui_window_navigation_target_unsupported",
+        message=(
+            f"UI window {request.window_id!r} does not own the requested item or field target."
+        ),
+        path=request.field_path,
+    )
 
 
 def _window_close_success(
@@ -252,21 +248,16 @@ def _window_close_error(
     )
 
 
-class MainWindowContextFactoryMixin:
-    """Construct registry leaves from an optional host main window."""
-
-    @classmethod
-    def create(cls, main_window: UiBridgeHostWindow | None):
-        return cls(main_window)
-
-
 class WindowCatalogProjectionABC(
-    MainWindowContextFactoryMixin,
     UiWindowProviderABC,
     ABC,
     metaclass=AutoRegisterMeta,
 ):
     """Provider/projection authority for one catalog of UI windows."""
+
+    @classmethod
+    def create(cls, main_window: UiBridgeHostWindow | None):
+        return cls(main_window)
 
     __registry_key__ = "projection_id"
     __skip_if_no_key__ = True
@@ -402,7 +393,7 @@ class WindowTargetOperationProjectionMixin(ABC):
         if target is None:
             return snapshot_results.error(
                 request,
-                WindowProjectionResults.unknown_window(request),
+                _unknown_window_error(request),
             )
         return snapshot_results.capture(request, target, completed)
 
@@ -412,7 +403,7 @@ class WindowTargetOperationProjectionMixin(ABC):
         if target is None:
             return widget_tree_results.error(
                 request,
-                WindowProjectionResults.unknown_window(request),
+                _unknown_window_error(request),
             )
         return widget_tree_results.project(request, target)
 
@@ -425,7 +416,7 @@ class WindowTargetOperationProjectionMixin(ABC):
         if target is None:
             return invoke_results.error(
                 request,
-                WindowProjectionResults.unknown_window(request),
+                _unknown_window_error(request),
             )
         return invoke_results.invoke(request, target)
 
@@ -568,26 +559,6 @@ class ManagedWindowRoute(ABC):
 
 
 @dataclass(frozen=True, slots=True)
-class WindowIdentitySet:
-    """Closed set of window identities for static route filtering."""
-
-    identities: frozenset[UiWindowIdentity]
-
-    @classmethod
-    def from_routes(
-        cls,
-        routes: WindowRouteCollection,
-    ) -> WindowIdentitySet:
-        return cls(frozenset(route.identity for route in routes))
-
-    def contains(self, identity: UiWindowIdentity) -> bool:
-        return identity in self.identities
-
-    def union(self, other: WindowIdentitySet) -> WindowIdentitySet:
-        return WindowIdentitySet(self.identities | other.identities)
-
-
-@dataclass(frozen=True, slots=True)
 class WindowRouteIndex:
     """Identity-indexed route lookup for static window routes."""
 
@@ -595,9 +566,9 @@ class WindowRouteIndex:
     managed_routes: tuple[ManagedWindowRoute, ...]
 
     @property
-    def static_identities(self) -> WindowIdentitySet:
-        return WindowIdentitySet.from_routes(self.embedded_routes).union(
-            WindowIdentitySet.from_routes(self.managed_routes)
+    def static_identities(self) -> frozenset[UiWindowIdentity]:
+        return frozenset(route.identity for route in self.embedded_routes) | frozenset(
+            route.identity for route in self.managed_routes
         )
 
     def embedded_route(self, identity: UiWindowIdentity) -> EmbeddedWindowRoute | None:
@@ -645,113 +616,28 @@ class WindowRouteResolution:
         )
 
 
-class EmbeddedWindowProjection:
-    """Project embedded main-window widgets."""
-
-    def __init__(self, main_window: UiBridgeHostWindow) -> None:
-        self._main_window = main_window
-
-    def routes(self) -> tuple[EmbeddedWindowRoute, ...]:
-        embedded = self._main_window.embedded_widgets
-        return tuple(EmbeddedWindowRoute(pane=pane) for pane in embedded.panes())
-
-
-class ManagedWindowProjection:
-    """Project static WindowManager-managed windows."""
-
-    def __init__(self, main_window: UiBridgeHostWindow) -> None:
-        self._main_window = main_window
-
-    def routes(
-        self,
-        embedded_routes: tuple[EmbeddedWindowRoute, ...],
-    ) -> tuple[ManagedWindowRoute, ...]:
-        embedded_identities = WindowIdentitySet.from_routes(embedded_routes)
-        return tuple(
-            ManagedWindowRoute(
-                identity=UiWindowIdentity(window_id=spec.window_id),
-                title=spec.title,
-                focus_action=self._focus_static_window_action(spec.window_id),
-            )
-            for spec in self._main_window.window_specs.values()
-            if not embedded_identities.contains(UiWindowIdentity(window_id=spec.window_id))
-        )
-
-    def _focus_static_window_action(self, window_id: str) -> Callable[[], None]:
-        def focus() -> None:
-            self._main_window.show_window(window_id, hide_if_startup=False)
-
-        return focus
-
-
-class DynamicScopeWindowProjection:
-    """Project already-open dynamic ObjectState/scope windows."""
-
-    def summaries(
-        self,
-        route_index: WindowRouteIndex,
-    ) -> tuple[UiWindowSummary, ...]:
-        return tuple(
-            self.summary(
-                self._identity_for_manager_scope(scope_id),
-                scope_id,
-            )
-            for scope_id in WindowManager.get_open_scopes()
-            if not route_index.static_identities.contains(
-                self._identity_for_manager_scope(scope_id)
-            )
-        )
-
-    def summary(
-        self,
-        identity: UiWindowIdentity,
-        manager_scope_id: str | None = None,
-    ) -> UiWindowSummary:
-        manager_identity = identity
-        if manager_scope_id is not None:
-            manager_identity = UiWindowIdentity(window_id=manager_scope_id)
-        scope = UiWindowManagerScope.from_identity(manager_identity)
-        window = WindowManager.get_window(scope.value)
-        title = scope.value
-        visible = False
-        if window is not None:
-            title = window.windowTitle()
-            visible = window.isVisible()
-        return project_dataclass(
-            UiWindowSummary,
-            _project_managed_window_summary(window),
-            schema_version=SCHEMA_VERSION,
-            identity=identity,
-            title=title,
-            window_kind=DYNAMIC_SCOPE_WINDOW_KIND,
-            visible=visible,
-            focusable=window is not None,
-            manager_scope=scope,
-        )
-
-    @staticmethod
-    def _identity_for_manager_scope(scope_id: str) -> UiWindowIdentity:
-        return UiWindowIdentity(
-            window_id=UiStableWindowIdentityDeclaration.window_id_for_manager_scope(scope_id)
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class OpenWindowManagerScope:
-    """Witness for an agent identity resolved to an open WindowManager scope."""
-
-    identity: UiWindowIdentity
-    scope_id: str
-    widget: QWidget
-
-    def target(
-        self,
-        dynamic_projection: DynamicScopeWindowProjection,
-    ) -> WindowProjectionTarget:
-        return WindowProjectionTarget(
-            widget=self.widget,
-            summary=dynamic_projection.summary(self.identity, self.scope_id),
-        )
+def _dynamic_scope_summary(
+    identity: UiWindowIdentity,
+    manager_scope_id: str | None = None,
+) -> UiWindowSummary:
+    manager_identity = (
+        UiWindowIdentity(window_id=manager_scope_id) if manager_scope_id is not None else identity
+    )
+    scope = UiWindowManagerScope.from_identity(manager_identity)
+    window = WindowManager.get_window(scope.value)
+    title = window.windowTitle() if window is not None else scope.value
+    visible = window.isVisible() if window is not None else False
+    return project_dataclass(
+        UiWindowSummary,
+        _project_managed_window_summary(window),
+        schema_version=SCHEMA_VERSION,
+        identity=identity,
+        title=title,
+        window_kind=DYNAMIC_SCOPE_WINDOW_KIND,
+        visible=visible,
+        focusable=window is not None,
+        manager_scope=scope,
+    )
 
 
 
@@ -818,7 +704,7 @@ class QtTopLevelWindowProjection(
                 schema_version=SCHEMA_VERSION,
                 window_id=request.window_id,
                 focused=False,
-                errors=(WindowProjectionResults.unknown_window(request),),
+                errors=(_unknown_window_error(request),),
             )
         target.widget.show()
         target.widget.raise_()
@@ -851,7 +737,7 @@ class QtTopLevelWindowProjection(
             errors=(
                 focus_result.errors
                 or (
-                    (WindowProjectionResults.unsupported_navigation_target(request),)
+                    (_unsupported_navigation_target_error(request),)
                     if request.has_target
                     else ()
                 )
@@ -1048,93 +934,86 @@ class _ItemViewIndexResolution:
     index: QModelIndex
 
 
-class UiWidgetPathResolver:
-    """Resolve widget-tree path ids against live Qt widgets and descriptors."""
+def _widget_path_from_id(path_id: str) -> tuple[int, ...]:
+    if path_id == ROOT_WIDGET_PATH_ID:
+        return ()
+    if not path_id:
+        raise ValueError("Widget path_id must not be empty.")
+    path: list[int] = []
+    for part in path_id.split(WIDGET_PATH_SEPARATOR):
+        try:
+            index = int(part)
+        except ValueError as exc:
+            raise ValueError(f"Invalid widget path component: {part!r}") from exc
+        if index < 0:
+            raise ValueError(f"Widget path component must be non-negative: {part!r}")
+        path.append(index)
+    return tuple(path)
 
-    @classmethod
-    def path_from_id(cls, path_id: str) -> tuple[int, ...]:
-        if path_id == ROOT_WIDGET_PATH_ID:
-            return ()
-        if not path_id:
-            raise ValueError("Widget path_id must not be empty.")
-        parts = path_id.split(WIDGET_PATH_SEPARATOR)
-        path: list[int] = []
-        for part in parts:
-            try:
-                index = int(part)
-            except ValueError as exc:
-                raise ValueError(f"Invalid widget path component: {part!r}") from exc
-            if index < 0:
-                raise ValueError(f"Widget path component must be non-negative: {part!r}")
-            path.append(index)
-        return tuple(path)
 
-    @classmethod
-    def widget_at_path(cls, widget: QWidget, path: tuple[int, ...]) -> QWidget | None:
-        current = widget
-        for child_index in path:
-            children = cls.direct_children(current)
-            if child_index >= len(children):
-                return None
-            current = children[child_index]
-        return current
-
-    @classmethod
-    def descriptor_at_path(
-        cls,
-        descriptor: WidgetDescriptor,
-        path: tuple[int, ...],
-    ) -> WidgetDescriptor | None:
-        current = descriptor
-        for child_index in path:
-            child = current.child_at_index(child_index)
-            if child is None:
-                return None
-            current = child
-        return current
-
-    @staticmethod
-    def direct_children(widget: QWidget) -> tuple[QWidget, ...]:
-        return tuple(
-            widget.findChildren(
-                QWidget,
-                options=Qt.FindChildOption.FindDirectChildrenOnly,
-            )
+def _direct_child_widgets(widget: QWidget) -> tuple[QWidget, ...]:
+    return tuple(
+        widget.findChildren(
+            QWidget,
+            options=Qt.FindChildOption.FindDirectChildrenOnly,
         )
+    )
 
-    @classmethod
-    def item_view_index_at_path(
-        cls,
-        widget: QWidget,
-        path: tuple[int, ...],
-    ) -> _ItemViewIndexResolution | None:
-        current_widget = widget
-        current_index = QModelIndex()
-        active_view: QAbstractItemView | None = None
 
-        for child_index in path:
-            if active_view is None:
-                children = cls.direct_children(current_widget)
-                if child_index < len(children):
-                    current_widget = children[child_index]
-                    continue
-                if not isinstance(current_widget, QAbstractItemView):
-                    return None
-                active_view = current_widget
-                model_row = child_index - len(children)
-            else:
-                model_row = child_index
-
-            model = active_view.model()
-            if model is None:
-                return None
-            current_index = model.index(model_row, 0, current_index)
-            if not current_index.isValid():
-                return None
-
-        if active_view is None:
+def _widget_at_path(widget: QWidget, path: tuple[int, ...]) -> QWidget | None:
+    current = widget
+    for child_index in path:
+        children = _direct_child_widgets(current)
+        if child_index >= len(children):
             return None
-        return _ItemViewIndexResolution(active_view, current_index)
+        current = children[child_index]
+    return current
+
+
+def _descriptor_at_path(
+    descriptor: WidgetDescriptor,
+    path: tuple[int, ...],
+) -> WidgetDescriptor | None:
+    current = descriptor
+    for child_index in path:
+        child = current.child_at_index(child_index)
+        if child is None:
+            return None
+        current = child
+    return current
+
+
+def _item_view_index_at_path(
+    widget: QWidget,
+    path: tuple[int, ...],
+) -> _ItemViewIndexResolution | None:
+    current_widget = widget
+    current_index = QModelIndex()
+    active_view: QAbstractItemView | None = None
+
+    for child_index in path:
+        if active_view is None:
+            children = _direct_child_widgets(current_widget)
+            if child_index < len(children):
+                current_widget = children[child_index]
+                continue
+            if not isinstance(current_widget, QAbstractItemView):
+                return None
+            active_view = current_widget
+            model_row = child_index - len(children)
+        else:
+            model_row = child_index
+
+        model = active_view.model()
+        if model is None:
+            return None
+        current_index = model.index(model_row, 0, current_index)
+        if not current_index.isValid():
+            return None
+
+    if active_view is None:
+        return None
+    return _ItemViewIndexResolution(active_view, current_index)
 
 
 class UiWidgetActionInvokeResultFactory:
@@ -1149,7 +1028,7 @@ class UiWidgetActionInvokeResultFactory:
     ) -> UiWidgetActionInvokeResult:
         try:
             projection = WidgetTreeProjectionService.project(target.widget)
-            path = UiWidgetPathResolver.path_from_id(request.path_id)
+            path = _widget_path_from_id(request.path_id)
         except Exception as exc:
             return self.error(
                 request,
@@ -1160,7 +1039,7 @@ class UiWidgetActionInvokeResultFactory:
                 summary=target.summary,
             )
 
-        descriptor = UiWidgetPathResolver.descriptor_at_path(projection.root, path)
+        descriptor = _descriptor_at_path(projection.root, path)
         if descriptor is None:
             return self.error(
                 request,
@@ -1195,7 +1074,7 @@ class UiWidgetActionInvokeResultFactory:
                 action_kind=action_kind,
             )
 
-        widget = UiWidgetPathResolver.widget_at_path(target.widget, path)
+        widget = _widget_at_path(target.widget, path)
         if widget is None:
             return self.error(
                 request,
@@ -1300,7 +1179,7 @@ class UiWidgetActionInvokeResultFactory:
                 action_kind=action_kind.value,
             )
 
-        resolution = UiWidgetPathResolver.item_view_index_at_path(target.widget, path)
+        resolution = _item_view_index_at_path(target.widget, path)
         if resolution is None:
             return self.error(
                 request,
@@ -1624,7 +1503,7 @@ class _WidgetItemSemanticContext:
     ) -> _WidgetItemSemanticRecord | None:
         if self.root_widget is None:
             return None
-        resolution = UiWidgetPathResolver.item_view_index_at_path(
+        resolution = _item_view_index_at_path(
             self.root_widget,
             descriptor.path,
         )
@@ -1763,8 +1642,7 @@ class UiWidgetTreeResultFactory:
                 field_semantics=field_semantics,
                 item_semantics=item_semantics,
             )
-            if UiWidgetActionSummaryPolicy.includes(summary):
-                yield summary
+            yield summary
 
         for child in draft.children:
             yield from cls.action_summaries_from_draft(
@@ -1989,15 +1867,6 @@ def _is_field_reset_action_fields(
     )
 
 
-class UiWidgetActionSummaryPolicy:
-    """Inclusion policy for action summaries."""
-
-    @staticmethod
-    def includes(summary: UiWidgetActionSummary) -> bool:
-        del summary
-        return True
-
-
 class UiWindowProjectionService(
     WindowTargetOperationProjectionMixin,
     WindowCatalogProjectionABC,
@@ -2011,16 +1880,28 @@ class UiWindowProjectionService(
     )
 
     def __init__(self, main_window: UiBridgeHostWindow) -> None:
-        self._embedded = EmbeddedWindowProjection(main_window)
-        self._managed = ManagedWindowProjection(main_window)
-        self._dynamic = DynamicScopeWindowProjection()
+        self._main_window = main_window
 
     def summaries(self) -> tuple[UiWindowSummary, ...]:
         route_index = self._route_index()
+        static_identities = route_index.static_identities
+        dynamic_summaries = tuple(
+            _dynamic_scope_summary(
+                UiWindowIdentity(
+                    window_id=UiStableWindowIdentityDeclaration.window_id_for_manager_scope(scope_id)
+                ),
+                scope_id,
+            )
+            for scope_id in WindowManager.get_open_scopes()
+            if UiWindowIdentity(
+                window_id=UiStableWindowIdentityDeclaration.window_id_for_manager_scope(scope_id)
+            )
+            not in static_identities
+        )
         return (
             tuple(route.summary() for route in route_index.embedded_routes)
             + tuple(route.summary() for route in route_index.managed_routes)
-            + self._dynamic.summaries(route_index)
+            + dynamic_summaries
         )
 
     def overview_sections(self) -> tuple[UiLiveOverviewSection, ...]:
@@ -2068,7 +1949,7 @@ class UiWindowProjectionService(
             if WindowManager.focus_and_navigate(open_scope_id):
                 return self._focused_result(
                     request,
-                    self._dynamic_scope_projection().summary(
+                    _dynamic_scope_summary(
                         identity,
                         open_scope_id,
                     ),
@@ -2098,7 +1979,7 @@ class UiWindowProjectionService(
         if result.focused:
             return self._focused_result(
                 request,
-                self._dynamic_scope_projection().summary(
+                _dynamic_scope_summary(
                     identity,
                     result.window_scope_id,
                 ),
@@ -2108,7 +1989,7 @@ class UiWindowProjectionService(
             schema_version=SCHEMA_VERSION,
             window_id=identity.window_id,
             focused=False,
-            errors=(WindowProjectionResults.unknown_window(identity),),
+            errors=(_unknown_window_error(identity),),
         )
 
     def _navigate_static_route(
@@ -2168,7 +2049,7 @@ class UiWindowProjectionService(
                     request,
                     completed,
                     created=False,
-                    summary=lambda: self._dynamic_scope_projection().summary(
+                    summary=lambda: _dynamic_scope_summary(
                         identity, open_scope_id
                     ),
                 ),
@@ -2179,7 +2060,7 @@ class UiWindowProjectionService(
                     focused=True,
                     created=False,
                     navigated=dispatch.navigated,
-                    summary=self._dynamic_scope_projection().summary(
+                    summary=_dynamic_scope_summary(
                         identity,
                         open_scope_id,
                     ),
@@ -2211,7 +2092,7 @@ class UiWindowProjectionService(
                 request,
                 completed,
                 created=True,
-                summary=lambda: self._dynamic_scope_projection().summary(
+                summary=lambda: _dynamic_scope_summary(
                     identity, identity.window_id
                 ),
             ),
@@ -2222,7 +2103,7 @@ class UiWindowProjectionService(
                 focused=True,
                 created=result.created,
                 navigated=result.navigated,
-                summary=self._dynamic_scope_projection().summary(
+                summary=_dynamic_scope_summary(
                     identity,
                     result.window_scope_id,
                 ),
@@ -2234,7 +2115,7 @@ class UiWindowProjectionService(
             focused=False,
             navigated=False,
             created=result.created,
-            errors=(WindowProjectionResults.unknown_window(identity),),
+            errors=(_unknown_window_error(identity),),
         )
 
     def close(self, request: UiWindowCloseRequest) -> UiWindowCloseResult:
@@ -2268,7 +2149,7 @@ class UiWindowProjectionService(
         if open_scope_id is not None:
             return self._close_window_manager_scope(
                 request,
-                self._dynamic_scope_projection().summary(
+                _dynamic_scope_summary(
                     identity,
                     open_scope_id,
                 ),
@@ -2302,7 +2183,7 @@ class UiWindowProjectionService(
         if scope_widget is not None:
             return self._close_window_manager_scope(
                 request,
-                self._dynamic_scope_projection().summary(
+                _dynamic_scope_summary(
                     identity,
                     scope.value,
                 ),
@@ -2341,15 +2222,30 @@ class UiWindowProjectionService(
             summary=summary,
         )
 
+    def _focus_static_window_action(self, window_id: str) -> Callable[[], None]:
+        def focus() -> None:
+            self._main_window.show_window(window_id, hide_if_startup=False)
+
+        return focus
+
     def _route_index(self) -> WindowRouteIndex:
-        embedded_routes = self._embedded.routes()
+        embedded_routes = tuple(
+            EmbeddedWindowRoute(pane=pane) for pane in self._main_window.embedded_widgets.panes()
+        )
+        embedded_identities = frozenset(route.identity for route in embedded_routes)
+        managed_routes = tuple(
+            ManagedWindowRoute(
+                identity=UiWindowIdentity(window_id=spec.window_id),
+                title=spec.title,
+                focus_action=self._focus_static_window_action(spec.window_id),
+            )
+            for spec in self._main_window.window_specs.values()
+            if UiWindowIdentity(window_id=spec.window_id) not in embedded_identities
+        )
         return WindowRouteIndex(
             embedded_routes=embedded_routes,
-            managed_routes=self._managed.routes(embedded_routes),
+            managed_routes=managed_routes,
         )
-
-    def _dynamic_scope_projection(self) -> DynamicScopeWindowProjection:
-        return self._dynamic
 
     @staticmethod
     def _focused_result(
@@ -2427,7 +2323,7 @@ class UiWindowProjectionService(
             errors=(
                 ()
                 if navigated or not request.has_target
-                else (WindowProjectionResults.unsupported_navigation_target(request),)
+                else (_unsupported_navigation_target_error(request),)
             ),
         )
 
@@ -2489,7 +2385,7 @@ class UiWindowProjectionService(
         if scope_widget is not None:
             return WindowProjectionTarget(
                 widget=scope_widget,
-                summary=self._dynamic_scope_projection().summary(
+                summary=_dynamic_scope_summary(
                     identity,
                     scope.value,
                 ),
@@ -2508,7 +2404,7 @@ class UiWindowProjectionService(
                 if scope_widget is not None:
                     return WindowProjectionTarget(
                         widget=scope_widget,
-                        summary=self._dynamic_scope_projection().summary(
+                        summary=_dynamic_scope_summary(
                             identity,
                             target_scope_id,
                         ),
@@ -2574,29 +2470,29 @@ class UiWindowProjectionService(
         open_scope = self._open_window_manager_scope(identity)
         if open_scope is None:
             return None
-        return open_scope.target(self._dynamic_scope_projection())
+        scope_id, widget = open_scope
+        return WindowProjectionTarget(
+            widget=widget,
+            summary=_dynamic_scope_summary(identity, scope_id),
+        )
 
     @classmethod
     def _open_window_manager_scope_id(cls, identity: UiWindowIdentity) -> str | None:
         open_scope = cls._open_window_manager_scope(identity)
         if open_scope is None:
             return None
-        return open_scope.scope_id
+        return open_scope[0]
 
     @staticmethod
     def _open_window_manager_scope(
         identity: UiWindowIdentity,
-    ) -> OpenWindowManagerScope | None:
+    ) -> tuple[str, QWidget] | None:
         for scope_id in UiStableWindowIdentityDeclaration.manager_scopes_for_window_id(
             identity.window_id
         ):
             widget = WindowManager.get_window(scope_id)
             if widget is not None:
-                return OpenWindowManagerScope(
-                    identity=identity,
-                    scope_id=scope_id,
-                    widget=widget,
-                )
+                return (scope_id, widget)
         return None
 
     @staticmethod

@@ -505,12 +505,12 @@ def test_no_parallel_widget_factory_or_string_fallback_authority():
     magicgui_factory = next(
         node
         for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name == "MagicGuiWidgetFactory"
+        if isinstance(node, ast.FunctionDef) and node.name == "_create_magicgui_widget"
     )
     fallback_calls = [
         node
         for node in ast.walk(magicgui_factory)
-        if isinstance(node, ast.Attribute)
-        and node.attr == "create_string"
+        if isinstance(node, ast.Name)
+        and node.id == "_create_string_widget"
     ]
     assert fallback_calls == []
