@@ -90,16 +90,6 @@ class ButtonPanel(QWidget):
         self.buttons[action_id] = button
         return button
     
-    def set_button_enabled(self, action_id: str, enabled: bool):
-        """Enable or disable a button by action_id."""
-        if action_id in self.buttons:
-            self.buttons[action_id].setEnabled(enabled)
-    
-    def set_button_text(self, action_id: str, text: str):
-        """Update button text by action_id."""
-        if action_id in self.buttons:
-            self.buttons[action_id].setText(text)
-    
     def get_button(self, action_id: str) -> Optional[QPushButton]:
         """Get button widget by action_id."""
         return self.buttons.get(action_id)

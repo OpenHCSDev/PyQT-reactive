@@ -371,14 +371,6 @@ class FunctionListEditorWidget(QWidget):
         """Validate kwargs and reject internal scope-token metadata."""
         return FunctionPatternCodeDocumentService.sanitize_pattern_kwargs(kwargs)
 
-    def _get_tokens_for_current_view(self) -> List[str]:
-        if self.is_dict_mode and isinstance(self._pattern_tokens, dict):
-            key = str(self.selected_pattern_key) if self.selected_pattern_key is not None else ""
-            return list(self._pattern_tokens.get(key, []))
-        if isinstance(self._pattern_tokens, list):
-            return list(self._pattern_tokens)
-        return []
-
     def _set_tokens_for_current_view(self, tokens: List[str]) -> None:
         normalized = [str(token) for token in tokens if token]
         if self.is_dict_mode:
@@ -642,20 +634,6 @@ class FunctionListEditorWidget(QWidget):
             parent_scope_id=parent_scope,
             func_list=func_list,
             candidate_tokens=candidate_tokens,
-        )
-
-    def _function_scope_tokens_match(
-        self,
-        func_list,
-        channel_key: Optional[str],
-        tokens: List[str],
-    ) -> bool:
-        """Check whether tokens point at the registered ObjectStates for funcs."""
-        parent_scope = self._get_function_state_parent_scope(channel_key)
-        return self.pattern_code_documents.function_scope_tokens_match(
-            parent_scope_id=parent_scope,
-            func_list=func_list,
-            tokens=tokens,
         )
 
     @staticmethod
@@ -1194,12 +1172,6 @@ class FunctionListEditorWidget(QWidget):
             new_entries=new_entries,
         )
 
-    def _patch_lazy_constructors(self):
-        """Context manager that patches lazy dataclass constructors to preserve None vs concrete distinction."""
-        from objectstate import patch_lazy_constructors
-
-        return patch_lazy_constructors()
-
     def _move_function(self, index, direction):
         """Move function up or down.
 
@@ -1382,14 +1354,6 @@ class FunctionListEditorWidget(QWidget):
 
         return pattern
 
-    def set_functions(self, functions):
-        """Set function list and refresh display."""
-        normalized, tokens = self._normalize_function_list(functions or [])
-        self.functions = normalized
-        self._current_function_tokens = tokens
-        self._update_pattern_data()
-        self._populate_function_list()
-
     def set_scope_color_scheme(self, scheme: ScopeColorScheme | None) -> None:
         """Set scope color scheme for styling function panes.
 
@@ -1518,17 +1482,6 @@ class FunctionListEditorWidget(QWidget):
                 logger.debug("🔔 FUNC_EDITOR: Unsubscribed from ObjectState on destruction")
 
         self.destroyed.connect(cleanup_subscription)
-
-    def set_effective_group_by(self, group_by: object | None) -> None:
-        """Accept authoritative GroupBy from parent (step.processing_config) and refresh UI.
-
-        The parent (window) is responsible for providing the correct GroupBy instance
-        from the step.processing_config. This method trusts the type and simply
-        updates the widget state and refreshes dependent controls.
-        """
-        self.current_group_by = group_by
-        # Update the button text/state immediately
-        self._refresh_component_button()
 
     def _get_component_button_text(self) -> str:
         """Get text for the component selection button (mirrors Textual TUI)."""
@@ -1860,21 +1813,6 @@ class FunctionListEditorWidget(QWidget):
             logger.debug(f"Navigated to key {new_key}")
         except (ValueError, IndexError):
             raise
-
-    def select_pattern_key(self, key: str) -> None:
-        """Select dict-pattern key for viewing/editing."""
-        if not self.is_dict_mode or not isinstance(self.pattern_data, dict):
-            self._pending_selected_pattern_key = key
-            return
-        if key not in self.pattern_data:
-            return
-
-        self._pending_selected_pattern_key = None
-        self._select_pattern_key(
-            key,
-            commit_current_view=True,
-            persist_selection=True,
-        )
 
     def select_pattern_key_for_function_token(self, token: str) -> None:
         """Select dict-pattern key that contains a function entry token.

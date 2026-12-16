@@ -10,8 +10,6 @@ from PySide6.QtGui import QPainterPath
 from PySide6.QtWidgets import QWidget, QTableWidget
 from objectstate import (
     DottedFieldPath,
-    ObjectStateSubfieldSemantic,
-    ObjectStateSubfieldSemanticIndex,
     StructuralFieldPath,
     StructuralValuePath,
 )
@@ -377,10 +375,3 @@ class EditableTableSemanticBinding:
         return self.row_path_policy.relative_path_for_cell(row_index, column_index)
 
 
-def semantic_for_cell(
-    semantic_index: ObjectStateSubfieldSemanticIndex,
-    relative_path: StructuralValuePath,
-) -> ObjectStateSubfieldSemantic | None:
-    """Return the semantic leaf for a table cell path."""
-
-    return semantic_index.leaf_for(relative_path)

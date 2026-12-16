@@ -554,76 +554,6 @@ class FunctionPaneWidget(GroupBoxWithHelp):
         except ImportError:
             raise
 
-    def create_parameter_widget(
-        self, param_name: str, param_type: type, current_value: Any
-    ) -> Optional[QWidget]:
-        """
-        Create parameter widget based on type.
-
-        Args:
-            param_name: Parameter name
-            param_type: Parameter type
-            current_value: Current parameter value
-
-        Returns:
-            Widget for parameter editing or None
-        """
-        from PySide6.QtWidgets import QLineEdit
-        from pyqt_reactive.widgets.no_scroll_spinbox import NoScrollSpinBox, NoScrollDoubleSpinBox
-
-        # Boolean parameters
-        if param_type == bool:
-            from pyqt_reactive.widgets.no_scroll_spinbox import NoneAwareCheckBox
-
-            widget = NoneAwareCheckBox()
-            widget.set_value(current_value)  # Use set_value to handle None properly
-            widget.toggled.connect(
-                lambda checked: self.handle_parameter_change(param_name, checked)
-            )
-            return widget
-
-        # Integer parameters
-        elif param_type == int:
-            widget = NoScrollSpinBox()
-            widget.setRange(-999999, 999999)
-            widget.setValue(int(current_value) if current_value is not None else 0)
-            widget.valueChanged.connect(
-                lambda value: self.handle_parameter_change(param_name, value)
-            )
-            return widget
-
-        # Float parameters
-        elif param_type == float:
-            from pyqt_reactive.forms.widget_strategies import WidgetConfig
-
-            widget = NoScrollDoubleSpinBox()
-            widget.setRange(-999999.0, 999999.0)
-            widget.setDecimals(WidgetConfig.FLOAT_PRECISION)
-            widget.setValue(float(current_value) if current_value is not None else 0.0)
-            widget.valueChanged.connect(
-                lambda value: self.handle_parameter_change(param_name, value)
-            )
-            return widget
-
-        # Enum parameters
-        elif any(base.__name__ == "Enum" for base in param_type.__bases__):
-            from pyqt_reactive.forms.widget_strategies import create_enum_widget_unified
-
-            # Use the single source of truth for enum widget creation
-            widget = create_enum_widget_unified(param_type, current_value)
-
-            widget.currentIndexChanged.connect(
-                lambda index: self.handle_parameter_change(param_name, widget.itemData(index))
-            )
-            return widget
-
-        # String and other parameters
-        else:
-            widget = QLineEdit()
-            widget.setText(str(current_value) if current_value is not None else "")
-            widget.textChanged.connect(lambda text: self.handle_parameter_change(param_name, text))
-            return widget
-
     def setup_connections(self):
         """Setup signal/slot connections."""
         return
@@ -680,15 +610,6 @@ class FunctionPaneWidget(GroupBoxWithHelp):
         """
         PySide6WidgetEnhancer.set_widget_value(widget, value)
 
-    def get_current_kwargs(self) -> Dict[str, Any]:
-        """
-        Get current kwargs values (extracted from Textual version).
-
-        Returns:
-            Current parameter values
-        """
-        return self._internal_kwargs.copy()
-
     def _reconstruct_kwargs_from_state(self, state: "ObjectState") -> dict:
         """
         Reconstruct kwargs dict from ObjectState's flat storage.
@@ -723,32 +644,6 @@ class FunctionPaneWidget(GroupBoxWithHelp):
         if self._flash_key == "":
             raise RuntimeError("Function pane flash key was not registered")
         self.queue_flash_local(self._flash_key)
-
-    def update_function(self, func_item: Tuple[Callable, Dict]):
-        """
-        Update the function and parameters.
-
-        Args:
-            func_item: New function item tuple
-        """
-        self.func, self.kwargs = func_item
-        self._internal_kwargs = self.kwargs.copy()
-
-        # Update parameter defaults
-        if self.func:
-            param_info = SignatureAnalyzer.analyze(self.func)
-            # Store function signature defaults
-            self.param_defaults = {name: info.default_value for name, info in param_info.items()}
-        else:
-            self.param_defaults = {}
-
-        # Form manager will be recreated in create_parameter_form() when UI is rebuilt
-        self.form_manager = None
-
-        # Rebuild UI (this will create the form manager in create_parameter_form())
-        self.setup_ui()
-
-        logger.debug(f"Updated function for index {self.index}")
 
 
 class FunctionListWidget(QWidget):

@@ -404,36 +404,6 @@ class SelectableDocument(QTextDocument):
         if self._text_cursor.hasSelection():
             self._highlightSelection()
 
-    def moveCursorPosition(
-        self,
-        op: QTextCursor.MoveOperation,
-        mode: QTextCursor.MoveMode = QTextCursor.MoveMode.MoveAnchor,
-        n: int = 1,
-    ) -> bool:
-        """
-        Move cursor by operation and update highlighting.
-
-        Args:
-            op: Move operation (e.g., StartOfWord, EndOfWord)
-            mode: MoveAnchor or KeepAnchor
-            n: Number of times to repeat operation
-
-        Returns:
-            True if move was successful
-        """
-        # Clear previous selection highlighting
-        if self._text_cursor.hasSelection():
-            self._clearSelection()
-
-        # Move cursor
-        result = self._text_cursor.movePosition(op, mode, n)
-
-        # Apply selection highlighting if we have a selection
-        if self._text_cursor.hasSelection():
-            self._highlightSelection()
-
-        return result
-
     def select(self, selection: QTextCursor.SelectionType) -> None:
         """
         Select text by type (word, line, etc.) and update highlighting.
@@ -450,54 +420,6 @@ class SelectableDocument(QTextDocument):
 
         # Store the word selection for word-wise extension during drag
         self._selected_word_on_double_click = QTextCursor(self._text_cursor)
-
-        # Apply selection highlighting
-        if self._text_cursor.hasSelection():
-            self._highlightSelection()
-
-    def extendWordwiseSelection(self, newPos: int) -> None:
-        """
-        Extend selection to word boundaries when dragging after double-click.
-
-        This implements the behavior where double-clicking selects a word, then
-        dragging extends the selection by whole words rather than characters.
-
-        Args:
-            newPos: New cursor position from mouse drag
-        """
-        # Clear previous selection highlighting
-        if self._text_cursor.hasSelection():
-            self._clearSelection()
-
-        max_pos = max(0, self.characterCount() - 1)
-        newPos = max(0, min(newPos, max_pos))
-
-        tempCursor = QTextCursor(self._text_cursor)
-        tempCursor.setPosition(newPos, QTextCursor.MoveMode.KeepAnchor)
-
-        # Move to start of word at new position
-        if not tempCursor.movePosition(QTextCursor.MoveOperation.StartOfWord):
-            return
-        wordStartPos = tempCursor.position()
-
-        # Move to end of word at new position
-        if not tempCursor.movePosition(QTextCursor.MoveOperation.EndOfWord):
-            return
-        wordEndPos = tempCursor.position()
-
-        # Extend selection to word boundary based on drag direction
-        if newPos < self._selected_word_on_double_click.position():
-            # Dragging left - extend to start of word
-            end_pos = max(0, min(self._text_cursor.selectionEnd(), max_pos))
-            start_pos = max(0, min(wordStartPos, max_pos))
-            self._text_cursor.setPosition(end_pos)
-            self._text_cursor.setPosition(start_pos, QTextCursor.MoveMode.KeepAnchor)
-        else:
-            # Dragging right - extend to end of word
-            start_pos = max(0, min(self._text_cursor.selectionStart(), max_pos))
-            end_pos = max(0, min(wordEndPos, max_pos))
-            self._text_cursor.setPosition(start_pos)
-            self._text_cursor.setPosition(end_pos, QTextCursor.MoveMode.KeepAnchor)
 
         # Apply selection highlighting
         if self._text_cursor.hasSelection():
@@ -637,10 +559,6 @@ class LogItemDelegate(RowDocumentDelegate):
     def hasInteractiveDocument(self, row: int) -> bool:
         """Check if a row has an interactive document with selection."""
         return row in self._interactive_documents
-
-    def get_interactive_document(self, row: int) -> SelectableDocument | None:
-        """Get the interactive document for a specific row."""
-        return self._interactive_documents.get(row)
 
     def setInteractiveDocument(self, row: int, doc: SelectableDocument) -> None:
         """Set the interactive document for a specific row."""
@@ -2697,10 +2615,6 @@ class LogViewerWindow(QMainWindow):
             # Try to reconnect after a delay
             QTimer.singleShot(1000, self._attempt_reconnection)
 
-    def read_log_incremental(self) -> None:
-        """Deprecated - kept for compatibility. Tailing now handled by LogTailer thread."""
-        pass
-
     def _attempt_reconnection(self) -> None:
         """Attempt to reconnect to log file after deletion."""
         if self.current_log_path and self.current_log_path.exists():
@@ -2809,25 +2723,6 @@ class LogViewerWindow(QMainWindow):
             import time
 
             return time.time()
-
-    def _is_log_from_current_session(self, log_info: LogFileInfo) -> bool:
-        """
-        Check if a log file was created during the current session.
-
-        Args:
-            log_info: LogFileInfo to check
-
-        Returns:
-            bool: True if log was created after session start time
-        """
-        try:
-            # Get file modification time (when log was created/last written)
-            mtime = log_info.path.stat().st_mtime
-            # Allow a small buffer (5 seconds) to account for timing differences
-            return mtime >= (self._session_start_time - 5.0)
-        except (OSError, FileNotFoundError):
-            # If we can't stat the file, exclude it
-            return False
 
     def _is_log_from_alive_process(self, log_info: LogFileInfo) -> bool:
         """

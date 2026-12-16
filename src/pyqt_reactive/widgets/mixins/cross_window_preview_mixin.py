@@ -9,7 +9,7 @@ SIMPLIFIED ARCHITECTURE:
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import Any, Callable, Dict, Optional
+from typing import Callable, Dict
 import logging
 
 logger = logging.getLogger(__name__)
@@ -63,15 +63,6 @@ class CrossWindowPreviewMixin:
         """Called when any live context value changes. Schedules debounced refresh."""
         logger.info(f"🔔 {type(self).__name__}._on_live_context_changed: scheduling preview update")
         self._schedule_preview_update()
-
-    def _apply_preview_field_fallback(
-        self, field_path: str, context: Optional[Dict[str, Any]] = None
-    ) -> Any:
-        """Apply fallback resolver for a preview field if registered."""
-        fallback = self._preview_field_fallbacks.get(field_path)
-        if fallback and context:
-            return fallback(self, context)
-        return None
 
     # --- Debounced refresh ---
     def _schedule_preview_update(self) -> None:

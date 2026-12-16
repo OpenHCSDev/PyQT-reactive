@@ -797,15 +797,3 @@ class StyleSheetGenerator:
             )
         return button_styles[style_name]
 
-    def get_status_color_hex(self, status_type: str) -> str:
-        """
-        Get hex color string for status type.
-
-        Args:
-            status_type: Status type (success, warning, error, info)
-
-        Returns:
-            str: Hex color string for the status type
-        """
-        role = StatusColorRole.from_name(status_type)
-        return role.color_hex(self.color_scheme)

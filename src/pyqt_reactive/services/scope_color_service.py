@@ -1,6 +1,6 @@
 """Reactive service for scope-based colors with strategy support."""
 
-from typing import Optional, Dict, Tuple
+from typing import Optional, Dict
 from PySide6.QtCore import QObject, Signal
 import logging
 
@@ -44,16 +44,6 @@ class ScopeColorService(QObject):
     def active_strategy(self) -> ScopeColorStrategy:
         return self._strategies[self._active_strategy_type]
 
-    def set_strategy(self, strategy_type: ColorStrategyType) -> None:
-        if strategy_type != self._active_strategy_type:
-            self._active_strategy_type = strategy_type
-            self._invalidate_all()
-            logger.info("Color strategy changed to %s", strategy_type.name)
-
-    def register_strategy(self, strategy: ScopeColorStrategy) -> None:
-        self._strategies[strategy.strategy_type] = strategy
-        logger.info("Registered color strategy: %s", strategy.strategy_type.name)
-
     def _manual_strategy(self) -> ManualColorStrategy:
         manual = self._strategies[ColorStrategyType.MANUAL]
         if not isinstance(manual, ManualColorStrategy):
@@ -79,7 +69,6 @@ class ScopeColorService(QObject):
         )
         from pyqt_reactive.widgets.shared.scope_visual_config import (
             RootScopeColorScheme,
-            ScopeColorScheme,
         )
 
         if scope_id is None:
@@ -136,14 +125,6 @@ class ScopeColorService(QObject):
         # Always return a QColor. If no scheme exists, fall back to neutral scheme.
         scheme = self.get_color_scheme(scope_id, step_index=step_index)
         return scheme.accent_qcolor()
-
-    def set_manual_color(self, scope_id: str, rgb: Tuple[int, int, int]) -> None:
-        self._manual_strategy().set_color(scope_id, rgb)
-        self._invalidate(scope_id)
-
-    def clear_manual_color(self, scope_id: str) -> None:
-        self._manual_strategy().clear_color(scope_id)
-        self._invalidate(scope_id)
 
     def _invalidate(self, scope_id: str) -> None:
         keys_to_remove = [

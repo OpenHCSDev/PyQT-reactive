@@ -41,7 +41,6 @@ from PySide6.QtCore import (
     QMetaMethod,
     QObject,
     QPoint,
-    QPointF,
     QThread,
     QTimer,
     Qt,
@@ -62,7 +61,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPlainTextEdit,
     QPushButton,
-    QScrollArea,
     QSpinBox,
     QStyle,
     QStyleOptionButton,
@@ -82,9 +80,7 @@ import shiboken6
 
 from objectstate.time_travel_profile import TimeTravelProfiler
 from pyqt_reactive.animation.flash_config import (
-    FADE_IN_PHASE,
     FlashConfig,
-    FlashPhase,
     FlashPlayback,
     get_flash_config,
 )
@@ -129,14 +125,6 @@ def get_widget_corner_radius(widget: QWidget) -> float:
 
     _corner_radius_cache[widget_id] = radius
     return radius
-
-
-def invalidate_corner_radius_cache(widget: Optional[QWidget] = None) -> None:
-    """Invalidate corner radius cache for a widget or all widgets."""
-    if widget is None:
-        _corner_radius_cache.clear()
-    else:
-        _corner_radius_cache.pop(id(widget), None)
 
 
 def queue_visual_frame_callback(owner: QObject, callback: Callable[[], None]) -> None:
@@ -289,30 +277,6 @@ def get_flash_color(
     color = _base_color(cfg)
     color.setAlpha(int(cfg.flash_alpha * opacity))
     return color
-
-
-def compute_flash_color_at_time(
-    start_time: float,
-    now: float,
-    config: Optional[FlashConfig] = None,
-    base_color: Optional[QColor] = None,
-) -> Optional[QColor]:
-    """Legacy elapsed-time sampling, using the same declared phase curves.
-
-    Actual UI rendering uses FlashPlayback's paint-acknowledged presentation.
-    """
-    cfg = config or get_flash_config()
-    elapsed = now - start_time
-    if elapsed < 0 or elapsed >= cfg.total_duration_s:
-        return None
-    for phase in FlashPhase.sequence(FADE_IN_PHASE):
-        duration = phase.duration(cfg)
-        if elapsed < duration:
-            color = QColor(base_color) if base_color is not None else _base_color(cfg)
-            color.setAlpha(phase.alpha(elapsed / duration, cfg.flash_alpha))
-            return color
-        elapsed -= duration
-    return None
 
 
 # ==================== FLASH ELEMENT REGISTRATION ====================
@@ -2110,10 +2074,6 @@ class WindowFlashOverlay(QWidget):
                 return True
         return False
 
-    def get_visible_keys(self) -> Set[str]:
-        """Get set of keys for elements currently visible in viewport."""
-        return {key for key in self._elements if self.is_element_in_viewport(key)}
-
     def get_visible_keys_for(self, keys: Set[str]) -> Set[str]:
         """Get visible keys from a specific subset (avoids scanning all elements).
 
@@ -2552,10 +2512,6 @@ class _GlobalFlashCoordinator(QObject):
                 active=timer.isActive(),
             )
 
-    def _extract_scope_from_key(self, key: str) -> Optional[str]:
-        """Return the root scope of a flash key."""
-        return ScopeKey(key).root
-
     def _get_base_color_for_key(self, key: str) -> QColor:
         """Get base color for flash rendering, using cache for performance.
 
@@ -2698,14 +2654,6 @@ class _GlobalFlashCoordinator(QObject):
             "[FLASH] _process_pending_registrations: %d still pending",
             len(self._pending_registrations),
         )
-
-    def process_pending_registrations(self) -> None:
-        """Public method to process pending registrations.
-
-        Use this before queue_flash to ensure deferred registrations are
-        processed immediately (e.g., when navigating via provenance).
-        """
-        self._process_pending_registrations()
 
     def active_visual_frame_work_count(self) -> int:
         """Return active visual work owned by the shared frame coordinator."""
@@ -2862,10 +2810,6 @@ class _GlobalFlashCoordinator(QObject):
                 overlay.clearMask()
                 if overlay.isVisible():
                     overlay.hide()
-
-    def get_computed_color(self, key: str) -> Optional[QColor]:
-        """Get pre-computed color for key. O(1) dict lookup."""
-        return self._computed_colors.get(key)
 
     def _sample_color(self, key: str, now: float) -> Optional[QColor]:
         playback = self._playbacks.get(key)

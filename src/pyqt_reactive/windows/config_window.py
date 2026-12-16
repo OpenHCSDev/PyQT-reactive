@@ -700,9 +700,6 @@ class ConfigWindow(CancelSaveWindow):
             ),
         )
 
-    def reset_to_defaults(self) -> None:
-        self.active_tab.form_manager.reset_all_parameters()
-
     def save_config(self, *, close_window: bool = True) -> None:
         candidates: tuple[tuple[_ConfigEditorTab, object], ...] = ()
         previous_objects: dict[int, object] = {}

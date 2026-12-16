@@ -767,11 +767,6 @@ class MultiColumnFilterPanel(QWidget):
             self._update_splitter_sizes()
             self._sync_filter_body_visibility()
 
-    def clear_all_filters(self):
-        """Remove all column filters."""
-        for column_key in list(self.column_filters.keys()):
-            self.remove_column_filter(column_key)
-
     def _on_filter_changed(self, column_key: str):
         """Handle filter change from any column."""
         self._remember_current_selections()
@@ -880,7 +875,3 @@ class MultiColumnFilterPanel(QWidget):
 
         return filtered_data
 
-    def reset_all_filters(self):
-        """Reset all filters to select all values."""
-        for filter_widget in self.column_filters.values():
-            filter_widget.select_all()

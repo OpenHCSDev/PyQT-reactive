@@ -16,7 +16,6 @@ Mirrors MemoryTypeConverter pattern - adapters normalize inconsistent APIs.
 
 from abc import ABCMeta, _abc_init
 from collections.abc import Callable
-from enum import Enum
 from typing import Any
 
 from metaclass_registry import AbstractHooksMeta
@@ -357,20 +356,6 @@ class ComboBoxAdapter(PlaceholderStateMixin, QComboBox, ValueGettable, ValueSett
         """Implement PlaceholderCapable ABC."""
         # ComboBox placeholder is shown when no selection
         self.setPlaceholderText(text)
-    
-    def populate_enum(self, enum_type: type) -> None:
-        """
-        Populate combobox with enum values.
-        
-        Args:
-            enum_type: The Enum class to populate from
-        """
-        if not isinstance(enum_type, type) or not issubclass(enum_type, Enum):
-            raise TypeError(f"{enum_type} is not an Enum type")
-        
-        self.clear()
-        for enum_value in enum_type:
-            self.addItem(enum_value.name, enum_value)
     
     def connect_change_signal(self, callback: Callable[[Any], None]) -> None:
         """Implement ChangeSignalEmitter ABC."""

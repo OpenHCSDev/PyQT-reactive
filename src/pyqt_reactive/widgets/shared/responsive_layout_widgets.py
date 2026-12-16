@@ -296,9 +296,6 @@ class ResponsiveParameterRow(ResponsiveTwoRowWidget):
     
     def set_reset_button(self, widget):
         self.add_right_widget(widget, 0)
-    
-    def set_help_button(self, widget):
-        self.add_right_widget(widget, 0)
 
 class StagedWrapLayout(QWidget):
     def __init__(self, parent=None, spacing=4):

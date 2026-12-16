@@ -433,33 +433,6 @@ class ConfigHierarchyTreeHelper:
                 self._dirty_callback = None
             self._state = None
 
-    def apply_scope_background(self, tree: QTreeWidget, scheme: ScopeColorScheme) -> None:
-        """Apply scope-colored background tint to tree widget.
-
-        Args:
-            tree: The QTreeWidget to style
-            scheme: ScopeColorScheme with base_color_rgb and step_border_layers
-        """
-        from pyqt_reactive.widgets.shared.scope_visual_config import ScopeVisualConfig
-
-        layers = scheme.step_border_layers
-        color = scheme.background_tint_qcolor(
-            layers,
-            ScopeVisualConfig.TREE_BG_OPACITY,
-        )
-
-        # Apply via stylesheet (most robust for QTreeWidget)
-        r, g, b = color.red(), color.green(), color.blue()
-        alpha = color.alpha()
-        tree.setStyleSheet(f"""
-            QTreeWidget {{
-                background-color: rgba({r}, {g}, {b}, {alpha});
-            }}
-            QTreeWidget::item {{
-                background-color: transparent;
-            }}
-        """)
-
     def update_dirty_styling(self, dirty_fields: set) -> None:
         """Update tree item AND groupbox styling based on dirty and signature diff fields.
 

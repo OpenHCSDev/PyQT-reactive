@@ -181,18 +181,6 @@ class ColorScheme:
         """
         return QColor(*color_tuple)
     
-    def to_qcolor_rgba(self, color_tuple: Tuple[int, int, int, int]) -> QColor:
-        """
-        Convert RGBA tuple to QColor object.
-        
-        Args:
-            color_tuple: RGBA color tuple (r, g, b, a)
-            
-        Returns:
-            QColor: Qt color object with alpha
-        """
-        return QColor(*color_tuple)
-    
     def to_hex(self, color_tuple: Tuple[int, int, int]) -> str:
         """
         Convert RGB tuple to hex color string.

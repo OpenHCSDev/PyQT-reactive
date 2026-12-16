@@ -88,10 +88,6 @@ class RichTextAppender:
         """Append error message in red."""
         self.append_text(message, bold=True, color=self._error_color)
 
-    def append_success(self, message: str):
-        """Append success message in green."""
-        self.append_text(message, bold=True, color=self._success_color)
-
     def clear(self):
         """Clear all content."""
         self._text_edit.clear()

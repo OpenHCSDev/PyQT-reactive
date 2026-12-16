@@ -984,16 +984,6 @@ def create_enhanced_path_widget(param_name: str = "", current_value: ParameterVa
     return EnhancedPathWidget(param_name, current_value, parameter_info, PySide6ColorScheme())
 
 
-def _create_none_aware_int_widget():
-    """Factory function for NoneAwareIntEdit widgets."""
-    return NoneAwareIntEdit()
-
-
-def _create_none_aware_checkbox():
-    """Factory function for NoneAwareCheckBox widgets."""
-    return NoneAwareCheckBox()
-
-
 def convert_widget_value_to_type(
     value: WidgetValue | None,
     param_type: type,
@@ -1165,11 +1155,6 @@ def _get_cached_placeholder_resolved_value(widget: QWidget):
 def _set_cached_placeholder_resolved_value(widget: QWidget, value) -> None:
     """Store cached resolved placeholder value on the widget state contract."""
     _placeholder_state(widget).set_cached_placeholder_resolved_value(value)
-
-
-def _clear_cached_placeholder_text(widget: QWidget) -> None:
-    """Clear cached placeholder text on the widget's nominal state contract."""
-    _placeholder_state(widget).clear_placeholder_cache()
 
 
 class PlaceholderRenderer:
