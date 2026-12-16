@@ -1188,7 +1188,63 @@ def create_list_item_element(key: str, list_widget: 'QListWidget', get_row: Call
 # ==================== WINDOW-LEVEL FLASH OVERLAY ====================
 # ONE overlay per top-level window - renders ALL flash effects in ONE paintEvent
 
-class WindowFlashOverlay(QWidget):
+class _WindowFlashOverlayCommon:
+    """Shared element-visibility and cache-invalidation helpers for flash overlays."""
+
+    _cache: OverlayGeometryCache
+    _elements: Dict[str, List[FlashElement]]
+    _window: QWidget
+    _invalidate_geometry_cache: Callable[..., Any]
+    rect: Callable[[], QRect]
+
+    def _is_rect_visible(self, rect: QRect) -> bool:
+        return rect.isValid() and rect.intersects(self.rect())
+
+    def invalidate_cache(self):
+        """Public method to invalidate geometry cache.
+
+        Call this when programmatically scrolling (e.g., scroll_to_section via tree item click).
+        """
+        self._invalidate_geometry_cache()
+
+    def get_visible_keys_for(self, keys: Set[str]) -> Set[str]:
+        """Get visible keys from a specific subset (avoids scanning all elements).
+
+        PERFORMANCE FIX: Use cached geometry instead of recalculating every frame.
+        This eliminates expensive coordinate transformations during animation.
+        """
+        visible: Set[str] = set()
+
+        # If cache is valid, use cached rects (FAST PATH - no coordinate transforms!)
+        if self._cache.valid:
+            for key in keys:
+                cached_rects = self._cache.element_rects.get(key, [])
+                # Check if ANY cached rect is visible
+                for rect_tuple in cached_rects:
+                    if rect_tuple is None:
+                        continue
+                    rect, _ = rect_tuple  # Unpack (rect, radius) tuple
+                    if rect is not None and self._is_rect_visible(rect):
+                        visible.add(key)
+                        break  # One visible element is enough
+        else:
+            # Cache invalid - fallback to live calculation (SLOW PATH - only during cache rebuild)
+            for key in keys:
+                elements = self._elements.get(key)
+                if not elements:
+                    continue
+                for element in elements:
+                    try:
+                        rect = element.get_rect_in_window(self._window)
+                    except RuntimeError:
+                        continue
+                    if rect is not None and self._is_rect_visible(rect):
+                        visible.add(key)
+                        break  # One visible element is enough
+        return visible
+
+
+class WindowFlashOverlay(_WindowFlashOverlayCommon, QWidget):
     """Transparent overlay that renders ALL flash effects for an entire window.
 
     TRUE GAME ENGINE ARCHITECTURE:
@@ -1699,13 +1755,6 @@ class WindowFlashOverlay(QWidget):
         """Invalidate cached geometry for one flash key."""
         self._cache.invalidate_key(key)
 
-    def invalidate_cache(self):
-        """Public method to invalidate geometry cache.
-
-        Call this when programmatically scrolling (e.g., scroll_to_section via tree item click).
-        """
-        self._invalidate_geometry_cache()
-
     @classmethod
     def invalidate_cache_for_widget(cls, widget: QWidget) -> None:
         """Invalidate geometry cache for the overlay covering a widget's window.
@@ -2073,42 +2122,6 @@ class WindowFlashOverlay(QWidget):
             if rect and rect.isValid() and rect.intersects(self.rect()):
                 return True
         return False
-
-    def get_visible_keys_for(self, keys: Set[str]) -> Set[str]:
-        """Get visible keys from a specific subset (avoids scanning all elements).
-
-        PERFORMANCE FIX: Use cached geometry instead of recalculating every frame.
-        This eliminates expensive coordinate transformations during animation.
-        """
-        visible: Set[str] = set()
-
-        # If cache is valid, use cached rects (FAST PATH - no coordinate transforms!)
-        if self._cache.valid:
-            for key in keys:
-                cached_rects = self._cache.element_rects.get(key, [])
-                # Check if ANY cached rect is visible
-                for rect_tuple in cached_rects:
-                    if rect_tuple is None:
-                        continue
-                    rect, _ = rect_tuple  # Unpack (rect, radius) tuple
-                    if rect is not None and rect.isValid() and rect.intersects(self.rect()):
-                        visible.add(key)
-                        break  # One visible element is enough
-        else:
-            # Cache invalid - fallback to live calculation (SLOW PATH - only during cache rebuild)
-            for key in keys:
-                elements = self._elements.get(key)
-                if not elements:
-                    continue
-                for element in elements:
-                    try:
-                        rect = element.get_rect_in_window(self._window)
-                    except RuntimeError:
-                        continue
-                    if rect is not None and rect.isValid() and rect.intersects(self.rect()):
-                        visible.add(key)
-                        break  # One visible element is enough
-        return visible
 
     def _get_scroll_area_clip_rects(self) -> List[QRect]:
         """Find all QScrollArea viewports in the window and return their rects in window coords.

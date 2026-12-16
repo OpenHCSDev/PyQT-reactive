@@ -13,7 +13,7 @@ with many more flash elements where instanced rendering may pay off.
 """
 
 import logging
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional
 import numpy as np
 
 try:
@@ -28,9 +28,10 @@ except ImportError:
     OPENGL_AVAILABLE = False
     QOpenGLWidget = object  # Dummy for type checking
 
-from .flash_mixin import (
+from pyqt_reactive.animation.flash_mixin import (
     FlashElement,
     OverlayGeometryCache,
+    _WindowFlashOverlayCommon,
     _clip_rect_to_scroll_hierarchy,
     _scroll_clip_rects_for_element,
 )
@@ -177,7 +178,7 @@ void main() {
 """
 
 
-class WindowFlashOverlayGL(QOpenGLWidget if OPENGL_AVAILABLE else object):
+class WindowFlashOverlayGL(_WindowFlashOverlayCommon, QOpenGLWidget if OPENGL_AVAILABLE else object):
     """GPU-accelerated flash overlay using OpenGL.
 
     Renders all flash rectangles in a single instanced draw call for maximum performance.
@@ -491,39 +492,6 @@ class WindowFlashOverlayGL(QOpenGLWidget if OPENGL_AVAILABLE else object):
     def _invalidate_geometry_cache(self):
         """Invalidate cached geometry."""
         self._cache.invalidate()
-
-    def invalidate_cache(self):
-        """Public method to invalidate cache."""
-        self._invalidate_geometry_cache()
-
-    def get_visible_keys_for(self, keys: Set[str]) -> Set[str]:
-        """Get visible keys (same logic as WindowFlashOverlay)."""
-        visible: Set[str] = set()
-
-        if self._cache.valid:
-            for key in keys:
-                cached_rects = self._cache.element_rects.get(key, [])
-                for rect_tuple in cached_rects:
-                    if rect_tuple is None:
-                        continue
-                    rect, _ = rect_tuple
-                    if rect is not None and rect.isValid() and rect.intersects(self.rect()):
-                        visible.add(key)
-                        break
-        else:
-            for key in keys:
-                elements = self._elements.get(key)
-                if not elements:
-                    continue
-                for element in elements:
-                    try:
-                        rect = element.get_rect_in_window(self._window)
-                    except RuntimeError:
-                        continue
-                    if rect is not None and rect.isValid() and rect.intersects(self.rect()):
-                        visible.add(key)
-                        break
-        return visible
 
     def _get_scroll_area_clip_rects(self) -> List[QRect]:
         """Get scroll area clip rects (same as WindowFlashOverlay)."""

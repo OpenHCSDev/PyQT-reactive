@@ -210,7 +210,38 @@ class KeySequenceEditAdapter(
             pass
 
 
-class SpinBoxAdapter(PlaceholderStateMixin, QSpinBox, ValueGettable, ValueSettable, PlaceholderCapable,
+class _NumericSpinBoxAdapterMixin:
+    """Shared None-aware value, placeholder, and change-signal wiring for QSpinBox/QDoubleSpinBox."""
+
+    value: Callable[[], Any]
+    minimum: Callable[[], Any]
+    specialValueText: Callable[[], str]
+    setSpecialValueText: Callable[[str], None]
+    valueChanged: Any
+
+    def get_value(self) -> Any:
+        """Implement ValueGettable ABC."""
+        if self.value() == self.minimum() and self.specialValueText():
+            return None
+        return self.value()
+
+    def set_placeholder(self, text: str) -> None:
+        """Implement PlaceholderCapable ABC."""
+        self.setSpecialValueText(text)
+
+    def connect_change_signal(self, callback: Callable[[Any], None]) -> None:
+        """Implement ChangeSignalEmitter ABC."""
+        self.valueChanged.connect(lambda: callback(self.get_value()))
+
+    def disconnect_change_signal(self, callback: Callable[[Any], None]) -> None:
+        """Implement ChangeSignalEmitter ABC."""
+        try:
+            self.valueChanged.disconnect(callback)
+        except TypeError:
+            pass
+
+
+class SpinBoxAdapter(PlaceholderStateMixin, _NumericSpinBoxAdapterMixin, QSpinBox, ValueGettable, ValueSettable, PlaceholderCapable,
                      RangeConfigurable, ChangeSignalEmitter, metaclass=PyQtWidgetMeta):
     """
     Adapter for QSpinBox implementing OpenHCS ABCs.
@@ -227,12 +258,6 @@ class SpinBoxAdapter(PlaceholderStateMixin, QSpinBox, ValueGettable, ValueSettab
         self.setSpecialValueText(" ")  # Empty special value = None
         self.setRange(-2147483648, 2147483647)  # Default int range
     
-    def get_value(self) -> Any:
-        """Implement ValueGettable ABC."""
-        if self.value() == self.minimum() and self.specialValueText():
-            return None
-        return self.value()
-    
     def set_value(self, value: Any) -> None:
         """Implement ValueSettable ABC."""
         if value is None:
@@ -240,28 +265,12 @@ class SpinBoxAdapter(PlaceholderStateMixin, QSpinBox, ValueGettable, ValueSettab
         else:
             self.setValue(int(value))
     
-    def set_placeholder(self, text: str) -> None:
-        """Implement PlaceholderCapable ABC."""
-        # For spinbox, placeholder is shown when at minimum with special value text
-        self.setSpecialValueText(text)
-    
     def configure_range(self, minimum: float, maximum: float) -> None:
         """Implement RangeConfigurable ABC."""
         self.setRange(int(minimum), int(maximum))
-    
-    def connect_change_signal(self, callback: Callable[[Any], None]) -> None:
-        """Implement ChangeSignalEmitter ABC."""
-        self.valueChanged.connect(lambda: callback(self.get_value()))
-    
-    def disconnect_change_signal(self, callback: Callable[[Any], None]) -> None:
-        """Implement ChangeSignalEmitter ABC."""
-        try:
-            self.valueChanged.disconnect(callback)
-        except TypeError:
-            pass
 
 
-class DoubleSpinBoxAdapter(PlaceholderStateMixin, QDoubleSpinBox, ValueGettable, ValueSettable,
+class DoubleSpinBoxAdapter(PlaceholderStateMixin, _NumericSpinBoxAdapterMixin, QDoubleSpinBox, ValueGettable, ValueSettable,
                            PlaceholderCapable, RangeConfigurable,
                            ChangeSignalEmitter, metaclass=PyQtWidgetMeta):
     """
@@ -292,12 +301,6 @@ class DoubleSpinBoxAdapter(PlaceholderStateMixin, QDoubleSpinBox, ValueGettable,
             value, "f", QLocale.FloatingPointPrecisionOption.FloatingPointShortest
         )
     
-    def get_value(self) -> Any:
-        """Implement ValueGettable ABC."""
-        if self.value() == self.minimum() and self.specialValueText():
-            return None
-        return self.value()
-    
     def set_value(self, value: Any) -> None:
         """Implement ValueSettable ABC."""
         if value is None:
@@ -305,24 +308,9 @@ class DoubleSpinBoxAdapter(PlaceholderStateMixin, QDoubleSpinBox, ValueGettable,
         else:
             self.setValue(float(value))
     
-    def set_placeholder(self, text: str) -> None:
-        """Implement PlaceholderCapable ABC."""
-        self.setSpecialValueText(text)
-    
     def configure_range(self, minimum: float, maximum: float) -> None:
         """Implement RangeConfigurable ABC."""
         self.setRange(minimum, maximum)
-    
-    def connect_change_signal(self, callback: Callable[[Any], None]) -> None:
-        """Implement ChangeSignalEmitter ABC."""
-        self.valueChanged.connect(lambda: callback(self.get_value()))
-    
-    def disconnect_change_signal(self, callback: Callable[[Any], None]) -> None:
-        """Implement ChangeSignalEmitter ABC."""
-        try:
-            self.valueChanged.disconnect(callback)
-        except TypeError:
-            pass
 
 
 class ComboBoxAdapter(PlaceholderStateMixin, QComboBox, ValueGettable, ValueSettable, PlaceholderCapable,
