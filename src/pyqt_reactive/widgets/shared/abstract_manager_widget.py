@@ -37,9 +37,6 @@ from pyqt_reactive.widgets.shared.list_item_delegate import (
     StyledText,
 )
 from objectstate import DottedFieldPath, ObjectStateRegistry, patch_lazy_constructors
-from pyqt_reactive.widgets.mixins import (
-    CrossWindowPreviewMixin,
-)
 from formbridge.strategies.preview_formatting import (
     FormattingConfig,
     ObjectStatePreviewFormattingService,
@@ -251,7 +248,6 @@ class AbstractManagerWidgetCodeDocumentDriver(WindowCodeDocumentDriver):
 
 class AbstractManagerWidget(
     QWidget,
-    CrossWindowPreviewMixin,
     FlashMixin,
     AutoRegisterServiceMixin,
     ABC,
@@ -427,9 +423,8 @@ class AbstractManagerWidget(
             enable_scrolling=self.ENABLE_STATUS_SCROLLING,
         )
 
-        # Initialize CrossWindowPreviewMixin for preview field configuration API
-        # (We override _on_live_context_changed to use unified batching)
-        self._init_cross_window_preview_mixin()
+        ObjectStateRegistry.connect_listener(self._on_live_context_changed)
+        self.destroyed.connect(self._disconnect_live_context_listener)
 
         self._time_travel_binding.connect()
 
@@ -983,12 +978,12 @@ class AbstractManagerWidget(
         self.update_item_list()
 
     def _on_live_context_changed(self) -> None:
-        """Override CrossWindowPreviewMixin to use unified visual update batching."""
+        """Schedule unified visual update batching on live context changes."""
         self.queue_visual_update()
 
-    def _handle_full_preview_refresh(self) -> None:
-        """Override: Replaced by _execute_text_update via VisualUpdateMixin."""
-        self.update_item_list()
+    def _disconnect_live_context_listener(self) -> None:
+        """Disconnect from ObjectStateRegistry when widget is destroyed."""
+        ObjectStateRegistry.disconnect_listener(self._on_live_context_changed)
 
     def closeEvent(self, event):
         """Ensure time travel callbacks are unregistered."""

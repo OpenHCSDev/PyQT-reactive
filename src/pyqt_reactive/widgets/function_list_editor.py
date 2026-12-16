@@ -11,15 +11,18 @@ import logging
 import copy
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from typing import List, Union, Dict, Optional, Any, Callable
+from enum import StrEnum
+from typing import List, Union, Dict, Optional, Any, Callable, Self
 
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QScrollArea
 from PySide6.QtCore import Qt, Signal
 
+from formbridge.forms.layout_constants import CURRENT_LAYOUT
 from formbridge.protocols.component_selection import (
     get_component_selection_provider,
     get_function_selection_provider,
 )
+from formbridge.services.executable_action import LabeledExecutableActionMixin
 from formbridge.services.pattern_data_manager import PatternDataManager
 from formbridge.services.pattern_data_manager import FUNC_EDITOR_SELECTED_PATTERN_KEY_META_KEY
 from formbridge.services.pattern_data_manager import FUNC_EDITOR_PATTERN_TOKENS_META_KEY
@@ -30,9 +33,6 @@ from formbridge.services.function_navigation import (
 from pyqt_reactive.services.window_navigation import (
     FieldWindowNavigationDriver,
     WindowNavigationDriver,
-)
-from pyqt_reactive.services.function_list_editor_actions import (
-    FunctionListEditorAction,
 )
 from formbridge.services.function_pattern_code_document import (
     FunctionAuthority,
@@ -53,6 +53,44 @@ from pyqt_reactive.widgets.shared.scope_visual_config import ScopeColorScheme
 from objectstate import ScopeKey
 
 logger = logging.getLogger(__name__)
+
+
+class FunctionListEditorAction(LabeledExecutableActionMixin, StrEnum):
+    """Function-editor actions with member-owned presentation and execution."""
+
+    maximum_width: int
+
+    def __new__(
+        cls,
+        value: str,
+        label: str,
+        maximum_width: int,
+        executor: Callable[[FunctionListEditorWidget], None],
+    ) -> Self:
+        member = cls._new_member(value, label, executor)
+        member.maximum_width = maximum_width
+        return member
+
+    ADD = ("add", "Add", 60, lambda widget: widget.add_function())
+    CODE = ("code", "Code", 60, lambda widget: widget.edit_function_code())
+    COMPONENT = ("component", "Component", 120, lambda widget: widget.show_component_selection_dialog())
+    PREVIOUS_PATTERN = ("previous_pattern", "<", 30, lambda widget: widget._navigate_pattern_key(-1))
+    NEXT_PATTERN = ("next_pattern", ">", 30, lambda widget: widget._navigate_pattern_key(1))
+
+    def create_button(self, widget: FunctionListEditorWidget) -> QPushButton:
+        """Create one button directly from this action declaration."""
+        button = QPushButton(self.label)
+        button.setObjectName(self.object_name)
+        button.setMaximumWidth(self.maximum_width)
+        button.setFixedHeight(CURRENT_LAYOUT.button_height)
+        button.setStyleSheet(widget._get_button_style())
+        button.clicked.connect(lambda _checked=False: self.invoke(widget))
+        return button
+
+    @property
+    def object_name(self) -> str:
+        """Return the declaration-derived Qt identity for this action."""
+        return f"function_list_editor_action_{self.value}"
 
 
 @dataclass(frozen=True)
@@ -992,9 +1030,6 @@ class FunctionListEditorWidget(QWidget):
                     )
         except Exception as e:
             # Log error but don't crash the UI
-            import logging
-
-            logger = logging.getLogger(__name__)
             logger.warning(f"Failed to apply initial enabled styling to function pane: {e}")
 
     def setup_connections(self):
