@@ -115,56 +115,48 @@ class FormManagerConfig:
     show_scope_border: bool = True
 
 
-class FormTargetPathAccess:
-    """Path resolver for form targets that may be dataclasses or object-backed."""
+def _raw_target_value(instance, field_name: str):
+    if is_dataclass(type(instance)):
+        return DataclassFieldAccess.raw_value(instance, field_name)
 
-    @classmethod
-    def raw_path(cls, root, field_path: str):
-        current = root
-        for part in DottedFieldPath(field_path).parts:
-            current = cls.raw_value(current, part)
-        return current
+    if type(instance).__dictoffset__ == 0:
+        raise FieldAccessError(f"{type(instance).__name__} has no addressable instance fields.")
 
-    @classmethod
-    def raw_value(cls, instance, field_name: str):
-        if is_dataclass(type(instance)):
-            return DataclassFieldAccess.raw_value(instance, field_name)
-
-        if type(instance).__dictoffset__ == 0:
-            raise FieldAccessError(f"{type(instance).__name__} has no addressable instance fields.")
-
-        storage = vars(instance)
-        if field_name not in storage:
-            raise FieldAccessError(
-                f"{type(instance).__name__}.{field_name} is not stored on the instance."
-            )
-        return storage[field_name]
+    storage = vars(instance)
+    if field_name not in storage:
+        raise FieldAccessError(
+            f"{type(instance).__name__}.{field_name} is not stored on the instance."
+        )
+    return storage[field_name]
 
 
-class ParameterFormTypeResolver:
-    """Resolve visible form field types from ObjectState and signature authorities."""
+def _raw_target_path(root, field_path: str):
+    current = root
+    for part in DottedFieldPath(field_path).parts:
+        current = _raw_target_value(current, part)
+    return current
 
-    @staticmethod
-    def field_type(manager: "ParameterFormManager", field_name: str, signature_type: Type) -> Type:
-        dotted_path = manager._object_state_path_for_field(field_name).value
-        if not manager.state.has_parameter_descendants(dotted_path):
-            return signature_type
 
-        state_type = manager.state.type_for_path(dotted_path)
-        if isinstance(state_type, type) and is_dataclass(state_type):
-            return state_type
+def _resolve_field_type(manager: "ParameterFormManager", field_name: str, signature_type: Type) -> Type:
+    dotted_path = manager._object_state_path_for_field(field_name).value
+    if not manager.state.has_parameter_descendants(dotted_path):
         return signature_type
 
-    @staticmethod
-    def scoped_parameters(state, field_id: str) -> ParameterDefaultsByName:
-        """Project ObjectState's flat parameters into one form manager scope."""
-        return ParameterDefaultsByName(
-            (
-                parameter_path.field_name,
-                state.parameters[parameter_path.value],
-            )
-            for parameter_path in state.direct_parameter_paths(field_id)
+    state_type = manager.state.type_for_path(dotted_path)
+    if isinstance(state_type, type) and is_dataclass(state_type):
+        return state_type
+    return signature_type
+
+
+def _scoped_parameters(state, field_id: str) -> ParameterDefaultsByName:
+    """Project ObjectState's flat parameters into one form manager scope."""
+    return ParameterDefaultsByName(
+        (
+            parameter_path.field_name,
+            state.parameters[parameter_path.value],
         )
+        for parameter_path in state.direct_parameter_paths(field_id)
+    )
 
 
 class ParameterFormManager(
@@ -243,7 +235,7 @@ class ParameterFormManager(
                     PFM with field_id='well_filter_config' returns:
                     {'well_filter': 2, 'enabled': True}
         """
-        return ParameterFormTypeResolver.scoped_parameters(self.state, self.field_id)
+        return _scoped_parameters(self.state, self.field_id)
 
     @property
     def form_build_complete(self) -> bool:
@@ -374,7 +366,7 @@ class ParameterFormManager(
             elif config.function_target is not None:
                 target_obj = config.function_target
             else:
-                target_obj = FormTargetPathAccess.raw_path(target_obj, self.field_id)
+                target_obj = _raw_target_path(target_obj, self.field_id)
 
         from python_introspect import is_enableable
 
@@ -466,11 +458,11 @@ class ParameterFormManager(
                 param_info_dict = UnifiedParameterAnalyzer.analyze(
                     target_obj, exclude_params=config.exclude_params
                 )
-                scoped_parameters = ParameterFormTypeResolver.scoped_parameters(
+                scoped_parameters = _scoped_parameters(
                     state, self.field_id
                 )
                 derived_param_types = {
-                    name: ParameterFormTypeResolver.field_type(self, name, info.param_type)
+                    name: _resolve_field_type(self, name, info.param_type)
                     for name, info in param_info_dict.items()
                     if name in scoped_parameters
                 }
@@ -794,9 +786,9 @@ class ParameterFormManager(
 
     def validate_current_values(self) -> None:
         """Reject invalid writable editor state across this form tree."""
-        from pyqt_reactive.forms.form_value_validation import FORM_VALUE_VALIDATION
+        from pyqt_reactive.forms.form_value_validation import validate_current_values
 
-        FORM_VALUE_VALIDATION.validate_current_values(self)
+        validate_current_values(self)
 
     def reset_all_parameters(self) -> None:
         """Reset all parameters - just call reset_parameter for each parameter."""

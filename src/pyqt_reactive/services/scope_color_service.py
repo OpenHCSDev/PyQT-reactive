@@ -68,14 +68,15 @@ class ScopeColorService(QObject):
             build_color_scheme_from_rgb,
         )
         from pyqt_reactive.widgets.shared.scope_visual_config import (
-            RootScopeColorScheme,
+            create_root_scope_color_scheme,
+            is_root_scope,
         )
 
         if scope_id is None:
             return self._get_neutral_scheme()
-        if RootScopeColorScheme.matches(scope_id):
+        if is_root_scope(scope_id):
             if scope_id not in self._scheme_cache:
-                self._scheme_cache[scope_id] = RootScopeColorScheme.create()
+                self._scheme_cache[scope_id] = create_root_scope_color_scheme()
             return self._scheme_cache[scope_id]
 
         # Root-level scopes ignore step_index in the cache key since they use a

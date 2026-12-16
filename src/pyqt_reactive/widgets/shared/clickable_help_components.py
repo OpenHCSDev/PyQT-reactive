@@ -40,7 +40,7 @@ from pyqt_reactive.protocols import (
     ValueGettable,
     ValueSettable,
 )
-from pyqt_reactive.theming import AccentChromeColorPolicy, ColorScheme
+from pyqt_reactive.theming import AccentChromeColors, ColorScheme
 from pyqt_reactive.protocols.widget_protocols import FlashMaskRectProvider
 from formbridge.theming.scope_color_receiver import ScopeColorSchemeReceiver
 from pyqt_reactive.widgets.shared.scope_visual_config import ScopeColorScheme
@@ -52,26 +52,23 @@ class ProvenanceNavigationUnavailable(RuntimeError):
     """Raised when provenance metadata cannot be projected to a UI field path."""
 
 
-class CallableTitleAuthority:
-    """Formats stable display titles for function/class help labels."""
+def _format_callable_title(func: Callable | type | None, index: int | None = None) -> str:
+    """Format stable display titles for function/class help labels."""
+    if func is None:
+        func_name = "Unknown Function"
+        module_name = ""
+    elif inspect.isfunction(func) or inspect.ismethod(func) or inspect.isbuiltin(func) or inspect.isclass(func):
+        func_name = func.__name__
+        module_name = func.__module__.split(".")[-1]
+    else:
+        func_type = type(func)
+        func_name = func_type.__name__
+        module_name = func_type.__module__.split(".")[-1]
 
-    @staticmethod
-    def format(func: Callable | type | None, index: int | None = None) -> str:
-        if func is None:
-            func_name = "Unknown Function"
-            module_name = ""
-        elif inspect.isfunction(func) or inspect.ismethod(func) or inspect.isbuiltin(func) or inspect.isclass(func):
-            func_name = func.__name__
-            module_name = func.__module__.split(".")[-1]
-        else:
-            func_type = type(func)
-            func_name = func_type.__name__
-            module_name = func_type.__module__.split(".")[-1]
-
-        title = f"{index + 1}: {func_name}" if index is not None else func_name
-        if module_name:
-            title += f" ({module_name})"
-        return title
+    title = f"{index + 1}: {func_name}" if index is not None else func_name
+    if module_name:
+        title += f" ({module_name})"
+    return title
 
 
 class ScopeAccentColorResolution:
@@ -217,7 +214,7 @@ class ClickableFunctionTitle(ClickableHelpLabel):
 
     def __init__(self, func: Callable, index: int = None, color_scheme: Optional[ColorScheme] = None, parent=None):
         super().__init__(
-            text=CallableTitleAuthority.format(func, index),
+            text=_format_callable_title(func, index),
             help_context=HelpContext(
                 help_target=func,
                 color_scheme=color_scheme,
@@ -291,7 +288,7 @@ class HelpIndicator(QLabel, FlashMaskRectProvider, metaclass=PyQtWidgetMeta):
 
     def _apply_color(self, color) -> None:
         """Apply contrast-aware help indicator styling."""
-        colors = AccentChromeColorPolicy.resolve(color)
+        colors = AccentChromeColors.resolve(color)
 
         self.setStyleSheet(f"""
             QLabel {{
@@ -427,7 +424,7 @@ class HelpButton(QPushButton):
 
     def _apply_color(self, color) -> None:
         """Apply a color to this button (for scope accent styling)."""
-        colors = AccentChromeColorPolicy.resolve(color)
+        colors = AccentChromeColors.resolve(color)
 
         padding = "0" if self._square_icon else "4px 8px"
         self.setStyleSheet(f"""
@@ -460,32 +457,24 @@ class HelpButton(QPushButton):
             raise
 
 
-class HelpButtonFactory:
-    """Creates consistently configured help buttons for shared widget chrome."""
-
-    TITLE_ICON_WIDTH = 25
-    TITLE_ICON_HEIGHT = 20
-
-    @classmethod
-    def create_title_icon(
-        cls,
-        help_target: Union[Callable, type],
-        color_scheme: ColorScheme,
-        scope_accent_color,
-        parent: Optional[QWidget],
-    ) -> HelpButton:
-        button = HelpButton(
-            help_context=HelpContext(
-                help_target=help_target,
-                color_scheme=color_scheme,
-                scope_accent_color=scope_accent_color,
-                parent=parent,
-            ),
-            text="?",
-        )
-        button.setMaximumWidth(cls.TITLE_ICON_WIDTH)
-        button.setMaximumHeight(cls.TITLE_ICON_HEIGHT)
-        return button
+def _create_title_help_icon(
+    help_target: Union[Callable, type],
+    color_scheme: ColorScheme,
+    scope_accent_color,
+    parent: Optional[QWidget],
+) -> HelpButton:
+    button = HelpButton(
+        help_context=HelpContext(
+            help_target=help_target,
+            color_scheme=color_scheme,
+            scope_accent_color=scope_accent_color,
+            parent=parent,
+        ),
+        text="?",
+    )
+    button.setMaximumWidth(25)
+    button.setMaximumHeight(20)
+    return button
 
 
 
@@ -870,7 +859,7 @@ class GroupBoxWithHelp(
 
         help_btn = None
         if help_target:
-            help_btn = HelpButtonFactory.create_title_icon(
+            help_btn = _create_title_help_icon(
                 help_target,
                 self.color_scheme,
                 scope_accent_color,

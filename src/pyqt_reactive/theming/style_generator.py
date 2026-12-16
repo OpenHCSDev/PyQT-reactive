@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor
 
 from formbridge.forms import layout_constants
 
-from .accent_chrome import AccentChromeColorPolicy
+from pyqt_reactive.theming.accent_chrome import AccentChromeColors
 from .color_scheme import ColorScheme
 
 logger = logging.getLogger(__name__)
@@ -763,7 +763,7 @@ class StyleSheetGenerator:
         cs = self.color_scheme
         layout = layout_constants.CURRENT_LAYOUT
 
-        chrome = AccentChromeColorPolicy.resolve(accent_color)
+        chrome = AccentChromeColors.resolve(accent_color)
 
         return f"""
             QPushButton {{

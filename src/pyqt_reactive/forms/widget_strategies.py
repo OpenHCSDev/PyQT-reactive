@@ -933,24 +933,22 @@ def create_pyqt6_widget(
     )
 
 
-class PlaceholderConfig:
-    """Declarative placeholder configuration."""
-    INTERACTION_HINTS = {
-        'checkbox': 'click to set your own value',
-        'combobox': 'select to set your own value'
-    }
+PLACEHOLDER_INTERACTION_HINTS = {
+    'checkbox': 'click to set your own value',
+    'combobox': 'select to set your own value',
+}
 
-    @classmethod
-    def text_color_name(cls) -> str:
-        return "#888888"
 
-    @classmethod
-    def text_style(cls, *, include_opacity: bool = True) -> str:
-        opacity = " opacity: 0.7;" if include_opacity else ""
-        return (
-            f"color: {cls.text_color_name()} !important; "
-            f"font-style: italic !important;{opacity}"
-        )
+def placeholder_text_color_name() -> str:
+    return "#888888"
+
+
+def placeholder_text_style(*, include_opacity: bool = True) -> str:
+    opacity = " opacity: 0.7;" if include_opacity else ""
+    return (
+        f"color: {placeholder_text_color_name()} !important; "
+        f"font-style: italic !important;{opacity}"
+    )
 
 
 def _placeholder_state(widget: QWidget) -> PlaceholderStateTrackable:
@@ -1015,7 +1013,7 @@ def _apply_placeholder_styling(widget: QWidget, interaction_hint: str, placehold
     elif isinstance(widget, QCheckBox):
         style = "QCheckBox { color: #888888 !important; font-style: italic !important; opacity: 0.7; }"
     else:
-        style = PlaceholderConfig.text_style()
+        style = placeholder_text_style()
     widget.setStyleSheet(style)
     widget.setToolTip(f"{placeholder_text} ({interaction_hint})")
     _placeholder_state(widget).mark_placeholder_state()
@@ -1052,7 +1050,7 @@ def _apply_checkbox_placeholder(widget: QCheckBox, placeholder_text: str) -> Non
                 widget.set_placeholder_preview(default_value)
         finally:
             widget.blockSignals(was_blocked)
-        widget.setToolTip(f"{placeholder_text} ({PlaceholderConfig.INTERACTION_HINTS['checkbox']})")
+        widget.setToolTip(f"{placeholder_text} ({PLACEHOLDER_INTERACTION_HINTS['checkbox']})")
         _placeholder_state(widget).mark_placeholder_state()
         widget.update()
     except Exception:
@@ -1089,7 +1087,7 @@ def _apply_combobox_placeholder(widget: QComboBox, placeholder_text: str) -> Non
                 )
         finally:
             widget.blockSignals(was_blocked)
-        widget.setToolTip(f"{placeholder_text} ({PlaceholderConfig.INTERACTION_HINTS['combobox']})")
+        widget.setToolTip(f"{placeholder_text} ({PLACEHOLDER_INTERACTION_HINTS['combobox']})")
         _placeholder_state(widget).mark_placeholder_state()
     except Exception:
         widget.setToolTip(placeholder_text)
@@ -1146,7 +1144,7 @@ def _combobox_placeholder_display(
 
 def _tooltip_without_interaction_hints(current_tooltip: str) -> str:
     """Remove any known placeholder interaction suffix from a tooltip."""
-    for hint in PlaceholderConfig.INTERACTION_HINTS.values():
+    for hint in PLACEHOLDER_INTERACTION_HINTS.values():
         suffix = f" ({hint})"
         if suffix in current_tooltip:
             return current_tooltip.replace(suffix, "")

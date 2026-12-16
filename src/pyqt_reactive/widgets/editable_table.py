@@ -57,7 +57,10 @@ from python_introspect import (
     declared_field_label,
 )
 
-from pyqt_reactive.forms.widget_strategies import PlaceholderConfig
+from pyqt_reactive.forms.widget_strategies import (
+    placeholder_text_color_name,
+    placeholder_text_style,
+)
 from pyqt_reactive.widgets.no_scroll_spinbox import ChoiceBox
 from pyqt_reactive.widgets.shared.abstract_table_browser import ColumnDef
 from pyqt_reactive.widgets.structural_table import (
@@ -1279,7 +1282,7 @@ class EditableTableController(Generic[EditableRowT]):
         font.setItalic(active)
         item.setFont(font)
         item.setForeground(
-            QBrush(QColor(PlaceholderConfig.text_color_name())) if active else QBrush()
+            QBrush(QColor(placeholder_text_color_name())) if active else QBrush()
         )
 
     @classmethod
@@ -1296,7 +1299,7 @@ class EditableTableController(Generic[EditableRowT]):
             return
         if isinstance(widget, QComboBox):
             widget.setStyleSheet(
-                f"QComboBox {{ {PlaceholderConfig.text_style(include_opacity=False)} }}"
+                f"QComboBox {{ {placeholder_text_style(include_opacity=False)} }}"
                 if active
                 else ""
             )
@@ -1307,7 +1310,7 @@ class EditableTableController(Generic[EditableRowT]):
         active: bool,
     ) -> None:
         line_edit.setStyleSheet(
-            f"QLineEdit {{ {PlaceholderConfig.text_style(include_opacity=False)} }}"
+            f"QLineEdit {{ {placeholder_text_style(include_opacity=False)} }}"
             if active
             else ""
         )

@@ -193,30 +193,28 @@ class ScopeColorScheme:
         painter.end()
 
 
-class RootScopeColorScheme:
+_ROOT_SCOPE_ID = ""
+_ROOT_ACCENT_RGB = (255, 255, 255)
+
+
+def is_root_scope(scope_id: Optional[str]) -> bool:
+    return scope_id == _ROOT_SCOPE_ID
+
+
+def create_root_scope_color_scheme() -> ScopeColorScheme:
     """Visual identity for the ObjectState root/global scope."""
-
-    scope_id = ""
-    accent_rgb = (255, 255, 255)
-
-    @classmethod
-    def matches(cls, scope_id: Optional[str]) -> bool:
-        return scope_id == cls.scope_id
-
-    @classmethod
-    def create(cls) -> ScopeColorScheme:
-        return ScopeColorScheme(
-            scope_id=cls.scope_id,
-            hue=0,
-            orchestrator_item_bg_rgb=cls.accent_rgb,
-            orchestrator_item_border_rgb=cls.accent_rgb,
-            step_window_border_rgb=cls.accent_rgb,
-            step_item_bg_rgb=cls.accent_rgb,
-            step_border_width=3,
-            step_border_layers=[(3, 1, "solid")],
-            base_color_rgb=cls.accent_rgb,
-            fixed_accent_rgb=cls.accent_rgb,
-        )
+    return ScopeColorScheme(
+        scope_id=_ROOT_SCOPE_ID,
+        hue=0,
+        orchestrator_item_bg_rgb=_ROOT_ACCENT_RGB,
+        orchestrator_item_border_rgb=_ROOT_ACCENT_RGB,
+        step_window_border_rgb=_ROOT_ACCENT_RGB,
+        step_item_bg_rgb=_ROOT_ACCENT_RGB,
+        step_border_width=3,
+        step_border_layers=[(3, 1, "solid")],
+        base_color_rgb=_ROOT_ACCENT_RGB,
+        fixed_accent_rgb=_ROOT_ACCENT_RGB,
+    )
 
 
 class ListItemType(Enum):
