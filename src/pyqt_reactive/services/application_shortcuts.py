@@ -14,30 +14,22 @@ from pyqt_reactive.widgets.editors.simple_code_editor import CodeEditorDialog
 ConfigT = TypeVar("ConfigT")
 
 
-class KeyEventSequence:
-    """Convert Qt key events into portable key-sequence text."""
-
-    @classmethod
-    def from_event(cls, event) -> str | None:
-        if event.type() != QEvent.Type.KeyPress:
-            return None
-        sequence = QKeySequence(event.keyCombination())
-        if sequence.isEmpty():
-            return None
-        return sequence.toString(QKeySequence.SequenceFormat.PortableText)
+def from_event(event) -> str | None:
+    if event.type() != QEvent.Type.KeyPress:
+        return None
+    sequence = QKeySequence(event.keyCombination())
+    if sequence.isEmpty():
+        return None
+    return sequence.toString(QKeySequence.SequenceFormat.PortableText)
 
 
-class CodeEditorFocus:
-    """Application shortcuts yield while a code editor dialog has keyboard focus."""
-
-    @staticmethod
-    def allows_application_shortcuts() -> bool:
-        widget = QApplication.focusWidget()
-        while widget is not None:
-            if isinstance(widget, CodeEditorDialog):
-                return False
-            widget = widget.parentWidget()
-        return True
+def allows_application_shortcuts() -> bool:
+    widget = QApplication.focusWidget()
+    while widget is not None:
+        if isinstance(widget, CodeEditorDialog):
+            return False
+        widget = widget.parentWidget()
+    return True
 
 
 class ApplicationShortcutFilter(QObject):
@@ -60,7 +52,7 @@ class ApplicationShortcutFilter(QObject):
         # Python calls an event, 64 a frame in a Toad window with nothing pressed.
         if not isinstance(event, QKeyEvent):
             return False
-        sequence = KeyEventSequence.from_event(event)
+        sequence = from_event(event)
         if sequence is None:
             return False
         if sequence not in self._actions:
@@ -68,7 +60,7 @@ class ApplicationShortcutFilter(QObject):
         # An open popup or menu owns the keyboard: Escape closes it, not the application.
         if QApplication.activePopupWidget() is not None:
             return False
-        if not CodeEditorFocus.allows_application_shortcuts():
+        if not allows_application_shortcuts():
             return False
         self._actions[sequence]()
         return True

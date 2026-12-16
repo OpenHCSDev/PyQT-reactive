@@ -59,10 +59,6 @@ _EXPORTS = {
         "pyqt_reactive.widgets.shared.dirty_window_presenter",
         "DirtyWindowStateTracker",
     ),
-    "DirtyWindowPresenter": (
-        "pyqt_reactive.widgets.shared.dirty_window_presenter",
-        "DirtyWindowPresenter",
-    ),
     "DetachableActionBar": (
         "pyqt_reactive.widgets.shared.detachable_action_bar",
         "DetachableActionBar",

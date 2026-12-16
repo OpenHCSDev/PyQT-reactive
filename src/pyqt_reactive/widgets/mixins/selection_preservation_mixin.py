@@ -6,13 +6,11 @@ similar to the ButtonListWidget pattern used in the Textual TUI.
 """
 
 import logging
-from typing import Callable, TypeVar
+from typing import Callable
 from PySide6.QtWidgets import QListWidget
 from PySide6.QtCore import QSignalBlocker, Qt
 
 logger = logging.getLogger(__name__)
-
-SelectionItem = TypeVar("SelectionItem")
 
 
 def preserve_selection_during_update(
@@ -77,38 +75,3 @@ def restore_selection_by_id(
                 del signal_blocker
             logger.debug(f"Restored selection to: {item_id}")
             break
-
-
-def handle_selection_change_with_prevention(
-    list_widget: QListWidget,
-    get_selected_func: Callable[[], list[SelectionItem]],
-    should_preserve_func: Callable[[], bool],
-    get_current_id_func: Callable[[], str],
-    on_selected_func: Callable[[list[SelectionItem]], None],
-    on_cleared_func: Callable[[], None],
-) -> None:
-    """
-    Handle selection changes with automatic deselection prevention.
-
-    Args:
-        list_widget: The QListWidget to manage
-        get_selected_func: Function that returns currently selected items
-        should_preserve_func: Function that returns True if deselection should be prevented
-        get_current_id_func: Function that returns the current selection ID
-        on_selected_func: Function to call when items are selected (receives selected items)
-        on_cleared_func: Function to call when selection is cleared (no args)
-    """
-    selected_items = get_selected_func()
-
-    if selected_items:
-        # Normal selection
-        on_selected_func(selected_items)
-    elif should_preserve_func():
-        # Prevent deselection - re-select the current item
-        current_id = get_current_id_func()
-        if current_id:
-            restore_selection_by_id(list_widget, current_id)
-        return
-    else:
-        # Allow clearing selection
-        on_cleared_func()

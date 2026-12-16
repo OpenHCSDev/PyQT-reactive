@@ -6,7 +6,7 @@ table views of item collections. Subclasses implement the abstract methods
 to customize column layout, row population, and event handling.
 """
 
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -28,21 +28,11 @@ from PySide6.QtWidgets import (
 )
 
 from pyqt_reactive.theming import ColorScheme
+from pyqt_reactive.widgets.shared.folder_tree import FolderRowFilter
 
 T = TypeVar('T')
 
 
-class RowFilter(ABC, Generic[T]):
-    """One row filter a table browser composes with its search and column filters.
-
-    A filter reads its own state (a tree selection, a toggle) when asked; its
-    owner calls :meth:`AbstractTableBrowser.apply_row_filters` when that state
-    changes.
-    """
-
-    @abstractmethod
-    def admits(self, key: str, item: T) -> bool:
-        """Whether the row stays visible."""
 
 class TableSelectionMode(Enum):
     """Selection cardinality for table browser rows."""
@@ -259,7 +249,7 @@ class AbstractTableBrowser(QWidget, Generic[T]):
 
         # Will be set by subclass or set_items()
         self._search_service: SearchService[T] | None = None
-        self._row_filters: list[RowFilter[T]] = []
+        self._row_filters: list[FolderRowFilter] = []
         self._populate_token = 0
 
         # Create UI components
@@ -472,7 +462,7 @@ class AbstractTableBrowser(QWidget, Generic[T]):
         """Handle search input changes."""
         self.apply_row_filters()
 
-    def add_row_filter(self, row_filter: RowFilter[T]) -> None:
+    def add_row_filter(self, row_filter: FolderRowFilter) -> None:
         """Compose one more row filter with search and the column filters."""
         self._row_filters.append(row_filter)
 

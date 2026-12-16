@@ -76,12 +76,16 @@ from formbridge.managers.reorder_controller import (
     ManagerReorderController,
     ManagerReorderOperations,
 )
-from pyqt_reactive.widgets.shared.manager_status_controller import ManagerStatusController
 from formbridge.services.service_registry import AutoRegisterServiceMixin
 from pyqt_reactive.services.window_navigation import ListItemWindowNavigationDriver
 from formbridge.services.window_code_document import WindowCodeDocument, WindowCodeDocumentDriver
 from pyqt_reactive.widgets.shared.scope_visual_config import ListItemType
 from formbridge.services.host_services import UiHostServices
+from formbridge.strategies.status_presentation import (
+    DefaultStatusPresentationStrategy,
+    StatusPresentationInput,
+)
+from PySide6.QtWidgets import QLabel
 
 # Backwards compat alias
 class QtManagerListSurface(ManagerListSurface):
@@ -419,9 +423,12 @@ class AbstractManagerWidget(
         self._action_controller = ManagerActionController()
         self._selection_controller = ManagerSelectionController()
         self._reorder_controller = ManagerReorderController()
-        self._status_controller = ManagerStatusController(
-            enable_scrolling=self.ENABLE_STATUS_SCROLLING,
-        )
+        self._status_presentation_strategy = DefaultStatusPresentationStrategy()
+        self._status_scroll_timer: QTimer | None = None
+        self._status_scroll_area: Any = None
+        self._status_scroll_position = 0
+        self._status_single_message_width = 0
+        self._status_current_message = "Ready"
 
         ObjectStateRegistry.connect_listener(self._on_live_context_changed)
         self.destroyed.connect(self._disconnect_live_context_listener)
@@ -945,19 +952,36 @@ class AbstractManagerWidget(
 
     def update_status(self, message: str) -> None:
         """Update status label with optional auto-scrolling marquee."""
-        self._status_controller.update(
-            message=message,
-            context=self,
-            manager_header=self.manager_header,
+        manager_header = self.manager_header
+        if manager_header is None:
+            return
+        status_label = manager_header.status_label
+        status_scroll = manager_header.status_scroll
+
+        presentation = self._status_presentation_strategy.present(
+            StatusPresentationInput(message=message, context=self)
+        )
+        rendered_message = presentation.text
+        self._status_current_message = rendered_message
+
+        if not self.ENABLE_STATUS_SCROLLING or not status_scroll:
+            status_label.setText(rendered_message)
+            return
+
+        self._render_scrolling_status_message(
+            rendered_message=rendered_message,
+            status_label=status_label,
+            status_scroll=status_scroll,
         )
 
     def resizeEvent(self, event) -> None:
         """Handle resize to recalculate status scrolling."""
         super().resizeEvent(event)
-        self._status_controller.recalculate_after_resize(
-            context=self,
-            manager_header=self.manager_header,
-        )
+        if not self.ENABLE_STATUS_SCROLLING:
+            return
+        manager_header = self.manager_header
+        if manager_header is not None and manager_header.status_scroll:
+            self.update_status(self._status_current_message)
 
     @property
     def has_list_navigation_items(self) -> bool:
@@ -990,3 +1014,72 @@ class AbstractManagerWidget(
         self._time_travel_binding.disconnect()
         self._list_visual_state.dispose()
         super().closeEvent(event)
+
+    def _render_scrolling_status_message(
+        self,
+        *,
+        rendered_message: str,
+        status_label: QLabel,
+        status_scroll: Any,
+    ) -> None:
+        status_label.setText(rendered_message)
+        status_label.adjustSize()
+
+        separator = "     "
+        self._status_single_message_width = (
+            status_label.fontMetrics().horizontalAdvance(
+                f"{rendered_message}{separator}"
+            )
+        )
+
+        label_width = status_label.width()
+        scroll_width = status_scroll.viewport().width()
+
+        if label_width > scroll_width:
+            status_label.setText(
+                f"{rendered_message}{separator}{rendered_message}{separator}"
+            )
+            status_label.adjustSize()
+
+        self._restart_status_scrolling(
+            status_label=status_label,
+            status_scroll=status_scroll,
+        )
+
+    def _restart_status_scrolling(
+        self,
+        *,
+        status_label: QLabel,
+        status_scroll: Any,
+    ) -> None:
+        status_scroll.horizontalScrollBar().setValue(0)
+        self._status_scroll_position = 0
+        self._status_scroll_area = status_scroll
+
+        if status_label.width() <= status_scroll.viewport().width():
+            if self._status_scroll_timer is not None:
+                self._status_scroll_timer.stop()
+            return
+
+        if self._status_scroll_timer is None:
+            self._status_scroll_timer = QTimer(self)
+            self._status_scroll_timer.setTimerType(Qt.TimerType.PreciseTimer)
+            self._status_scroll_timer.timeout.connect(self._auto_scroll_status)
+        self._status_scroll_timer.start(50)
+
+    def _auto_scroll_status(self) -> None:
+        if self._status_scroll_area is None or self._status_scroll_timer is None:
+            return
+        scrollbar = self._status_scroll_area.horizontalScrollBar()
+        max_scroll = scrollbar.maximum()
+
+        if max_scroll == 0:
+            self._status_scroll_timer.stop()
+            return
+
+        self._status_scroll_position += 2
+        reset_point = self._status_single_message_width or (max_scroll / 2)
+        if self._status_scroll_position >= reset_point:
+            self._status_scroll_position = 0
+
+        scrollbar.setValue(int(self._status_scroll_position))

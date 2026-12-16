@@ -11,7 +11,6 @@ from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem
 
 from pyqt_reactive.theming import ColorScheme
-from pyqt_reactive.widgets.shared.abstract_table_browser import RowFilter
 
 
 class FolderSelection(ABC):
@@ -116,7 +115,7 @@ class FolderTreeWidget(QTreeWidget):
 
 
 @dataclass(frozen=True, slots=True)
-class FolderRowFilter(RowFilter[object]):
+class FolderRowFilter:
     """Admits the rows whose key lies in the tree's selected folder."""
 
     tree: FolderTreeWidget
