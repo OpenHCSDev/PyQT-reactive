@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, fields as dataclass_fields
 from enum import Enum
 from functools import partial
 from typing import ClassVar, TypeAlias, TypeVar, cast
@@ -169,7 +169,7 @@ class WidgetRect:
         )
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class WidgetProjectionFields:
     """Widget-family-specific fields supplied by one nominal projector."""
 
@@ -202,9 +202,12 @@ class WidgetProjectionFields:
             actionable=actionable,
         )
 
+    def as_kwargs(self) -> dict[str, object]:
+        return {f.name: getattr(self, f.name) for f in dataclass_fields(WidgetProjectionFields)}
 
-@dataclass(frozen=True, slots=True)
-class WidgetDescriptor(WidgetNodeIdentity):
+
+@dataclass(frozen=True, kw_only=True)
+class WidgetDescriptor(WidgetProjectionFields, WidgetNodeIdentity):
     """Serializable description of one QWidget and its projected children."""
 
     visible: bool
@@ -215,19 +218,7 @@ class WidgetDescriptor(WidgetNodeIdentity):
     status_tip: str
     whats_this: str
     window_title: str
-    text: str | None
-    text_truncated: bool
-    title: str | None
-    action_kinds: tuple[WidgetActionKind, ...]
-    clickable: bool
-    actionable: bool
-    checkable: bool | None
-    checked: bool | None
-    current_index: int | None
-    current_text: str | None
-    item_count: int | None
     children: tuple["WidgetDescriptor", ...]
-    item_texts: tuple[str, ...] = ()
 
     def child_at_index(self, child_index: int) -> WidgetDescriptor | None:
         """Resolve one child through its stable Qt/model index identity."""
@@ -880,19 +871,8 @@ def _project_widget(
         window_title=widget.windowTitle(),
         accessible_name=widget.accessibleName(),
         accessible_description=widget.accessibleDescription(),
-        text=fields.text,
-        text_truncated=fields.text_truncated,
-        title=fields.title,
-        action_kinds=fields.action_kinds,
-        clickable=fields.clickable,
-        actionable=fields.actionable,
-        checkable=fields.checkable,
-        checked=fields.checked,
-        current_index=fields.current_index,
-        current_text=fields.current_text,
-        item_count=fields.item_count,
-        item_texts=fields.item_texts,
         children=children,
+        **fields.as_kwargs(),
     )
 
 
@@ -1112,15 +1092,6 @@ def _model_truncation_descriptor(
         window_title="",
         text=text_projection.value,
         text_truncated=text_projection.truncated,
-        title=None,
-        action_kinds=(),
-        clickable=False,
-        actionable=False,
-        checkable=None,
-        checked=None,
-        current_index=None,
-        current_text=None,
-        item_count=None,
         children=(),
     )
 

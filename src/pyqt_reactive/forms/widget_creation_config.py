@@ -976,72 +976,54 @@ class WidgetCreationRuntime:
             logger.debug("[WIDGET_CREATE] seq=%s stage=%s param=%s log_failed", rt.create_seq, stage, rt.ctx.param_info.name)
 
 
-class WidgetCreationPipeline:
-    """One shared lifecycle; the selected creation owner supplies every stage."""
+def create_parameter_widget(manager: ParameterFormManager, param_info: ParameterInfo) -> QWidget:
+    """Create and wire one parameter widget through its selected creation owner."""
+    config = WidgetCreationConfig.for_parameter(param_info)
+    display_info = WidgetService.get_parameter_display_info(
+        param_info.name,
+        param_info.type,
+        manager=manager,
+        description=param_info.description,
+    )
+    field_ids = manager.service.generate_field_ids_direct(manager.config.field_id, param_info.name)
+    ctx = WidgetBuildContext(
+        manager=manager,
+        param_info=param_info,
+        display_info=display_info,
+        field_ids=field_ids,
+        current_value=manager.parameters.get(param_info.name),
+        unwrapped_type=config.unwrapped_type(param_info),
+        layout_config=CURRENT_LAYOUT,
+    )
+    rt = WidgetCreationRuntime(
+        config=config,
+        ctx=ctx,
+        create_seq=next(_WIDGET_CREATE_SEQ),
+    )
+    logger.debug("create_widget_parametric: config type=%s", type(config).__name__)
 
-    def __init__(self, manager: ParameterFormManager, param_info: ParameterInfo) -> None:
-        config = WidgetCreationConfig.for_parameter(param_info)
-        display_info = WidgetService.get_parameter_display_info(
-            param_info.name,
-            param_info.type,
-            manager=manager,
-            description=param_info.description,
-        )
-        field_ids = manager.service.generate_field_ids_direct(manager.config.field_id, param_info.name)
-        current_value = manager.parameters.get(param_info.name)
-        unwrapped_type = config.unwrapped_type(param_info)
-        ctx = WidgetBuildContext(
-            manager=manager,
-            param_info=param_info,
-            display_info=display_info,
-            field_ids=field_ids,
-            current_value=current_value,
-            unwrapped_type=unwrapped_type,
-            layout_config=CURRENT_LAYOUT,
-        )
-        self.runtime = WidgetCreationRuntime(
-            config=config,
-            ctx=ctx,
-            create_seq=next(_WIDGET_CREATE_SEQ),
-        )
-        logger.debug("create_widget_parametric: config type=%s", type(config).__name__)
-
-    def run(self) -> QWidget:
-        self.create_container()
-        rt = self.runtime
-        with rt.config.content_update(rt):
-            rt.config.configure_container(rt)
-            rt.ctx = rt.ctx.with_layout(rt.config.create_layout(rt.ctx))
-            rt.config.add_title(rt)
-            self.create_main_widget()
-            rt.config.place_widget(rt)
-            rt.config.add_reset_controls(rt)
-            rt.config.connect_structure(rt)
-            rt.config.store_widget(rt, self.on_widget_change)
-            rt.ctx.manager.chrome_sync.update_label_styling(rt.ctx.param_info.name)
-        return rt.ctx.container
-
-    def create_container(self) -> None:
-        rt = self.runtime
-        rt.ctx = rt.ctx.with_container(rt.config.create_container(rt.ctx))
-        rt.log_widget("container", rt.ctx.container)
-
-    def create_main_widget(self) -> None:
-        rt = self.runtime
-        rt.main_widget = rt.config.create_main_widget(rt.ctx)
-        rt.log_widget("main_widget", rt.main_widget)
-
-    def on_widget_change(self, pname, value) -> None:
+    def _on_widget_change(pname, value) -> None:
         from objectstate import ObjectStateRegistry
 
-        manager = self.runtime.ctx.manager
         converted_value = manager._convert_widget_value(value, pname)
         event = FieldChangeEvent(pname, converted_value, manager)
         if manager.state and manager.state._parent_state is not None:
-            with ObjectStateRegistry.atomic(
-                "edit parameter",
-                scope_id=manager.scope_id,
-            ):
+            with ObjectStateRegistry.atomic("edit parameter", scope_id=manager.scope_id):
                 FieldChangeDispatcher.instance().dispatch(event)
         else:
             FieldChangeDispatcher.instance().dispatch(event)
+
+    rt.ctx = rt.ctx.with_container(rt.config.create_container(rt.ctx))
+    rt.log_widget("container", rt.ctx.container)
+    with rt.config.content_update(rt):
+        rt.config.configure_container(rt)
+        rt.ctx = rt.ctx.with_layout(rt.config.create_layout(rt.ctx))
+        rt.config.add_title(rt)
+        rt.main_widget = rt.config.create_main_widget(rt.ctx)
+        rt.log_widget("main_widget", rt.main_widget)
+        rt.config.place_widget(rt)
+        rt.config.add_reset_controls(rt)
+        rt.config.connect_structure(rt)
+        rt.config.store_widget(rt, _on_widget_change)
+        rt.ctx.manager.chrome_sync.update_label_styling(rt.ctx.param_info.name)
+    return rt.ctx.container

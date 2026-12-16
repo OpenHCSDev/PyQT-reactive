@@ -701,7 +701,7 @@ class ParameterFormManager(
 
     def _create_widget_for_param(self, param_info: ParameterInfo) -> QWidget:
         """Create widget for a parameter. Type auto-detected from param_info."""
-        from pyqt_reactive.forms.widget_creation_config import WidgetCreationPipeline
+        from pyqt_reactive.forms.widget_creation_config import create_parameter_widget
 
         logger.debug(
             "[PFM_CREATE_PARAM] seq=%s field_id=%s param=%s declaration=%s",
@@ -710,7 +710,7 @@ class ParameterFormManager(
             param_info.name,
             type(param_info).__qualname__,
         )
-        return WidgetCreationPipeline(self, param_info).run()
+        return create_parameter_widget(self, param_info)
 
     def _create_nested_form_inline(
         self,
