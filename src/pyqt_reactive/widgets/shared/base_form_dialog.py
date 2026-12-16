@@ -25,7 +25,14 @@ from pyqt_reactive.widgets.shared.dirty_window_presenter import (
     DirtyWindowPresenter,
     DirtyWindowStateTracker,
 )
-from pyqt_reactive.widgets.shared.scoped_border_mixin import ScopedBorderMixin
+from pyqt_reactive.theming import AccentChromeColorPolicy
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QWidget
+from pyqt_reactive.widgets.shared.scope_border_renderer import ScopeBorderRenderer
+from pyqt_reactive.widgets.shared.config_tree_contracts import ScopeColorSchemeHost
+from pyqt_reactive.services.scope_color_service import ScopeColorService
+from objectstate import ScopeKey
+from pyqt_reactive.widgets.shared.scope_color_utils import get_scope_color_scheme
 
 if TYPE_CHECKING:
     from objectstate import ObjectState
@@ -56,13 +63,15 @@ class ManagedWindowActionCapabilities:
     discard_and_close: bool = True
 
 
-class BaseManagedWindow(QDialog, ScopedBorderMixin):
+class BaseManagedWindow(QDialog, ScopeColorSchemeHost):
     """Base class for managed windows with WindowManager integration.
 
     Subclasses declare their ObjectState/form lifecycle through hooks instead
     of relying on structural attribute discovery.
     """
 
+    _scope_color_scheme = None
+    _step_index: int | None = None  # For border pattern based on actual position
     changes_detected = Signal(bool)
 
     scope_id: str | None = None
@@ -379,6 +388,104 @@ class BaseManagedWindow(QDialog, ScopedBorderMixin):
             param_name,
         )
         self.detect_changes()
+
+    def init_scope_border(self) -> None:
+        """Initialize scope-based border. Call after scope_id is set.
+
+        If _step_index is set, uses it for border pattern instead of
+        extracting from scope_id. This allows windows to match their
+        list item's border based on actual position in pipeline.
+        """
+        scope_id = self.scope_id
+        if scope_id is None:
+            return
+
+        # Use explicit step_index if set (for windows matching list item position)
+        step_index = self._step_index
+        self._scope_color_scheme = get_scope_color_scheme(scope_id, step_index=step_index)
+        border_style = self._scope_color_scheme.to_stylesheet_step_window_border()
+        current_style = self.styleSheet()
+        self.setStyleSheet(f"{current_style}\nQDialog {{ {border_style} }}")
+
+        self._subscribe_to_color_changes()
+
+        # Apply accent styling to UI elements (hook for subclasses)
+        self.apply_scope_accent_styling()
+
+        self.update()
+
+    def apply_scope_accent_styling(self) -> None:
+        """Apply scope accent color to UI elements.
+
+        Override in subclasses to style buttons, tree selection, title, etc.
+        Called after _scope_color_scheme is set.
+        """
+        pass  # Default: no accent styling
+
+    def get_scope_accent_color(self) -> QColor | None:
+        """Get the scope accent color (matching border/flash color).
+
+        Returns None if no scope color scheme is set.
+        Uses the same tint index as the border layers for consistency.
+        """
+        if not self._scope_color_scheme:
+            return None
+        return self._scope_color_scheme.accent_qcolor()
+
+    def get_scope_tree_selection_stylesheet(self) -> str:
+        """Generate stylesheet for tree selection matching scope color.
+
+        Returns:
+            Stylesheet string or empty string if no scope color
+        """
+        color = self.get_scope_accent_color()
+        if not color:
+            return ""
+
+        chrome = AccentChromeColorPolicy.resolve(color)
+
+        return f"""
+            QTreeWidget::item:selected {{
+                background-color: {chrome.background};
+                color: {chrome.text};
+            }}
+            QTreeWidget::item:hover:!selected {{
+                background-color: rgba({color.red()}, {color.green()}, {color.blue()}, 76);
+            }}
+        """
+
+    def _subscribe_to_color_changes(self) -> None:
+        service = ScopeColorService.instance()
+        scope_id = self.scope_id
+        if scope_id is not None:
+            service.color_changed.connect(self._on_scope_color_changed)
+            service.all_colors_reset.connect(self._on_all_colors_reset)
+
+    def _on_scope_color_changed(self, changed_scope_id: str) -> None:
+        scope_id = self.scope_id
+        if scope_id is not None and ScopeKey(changed_scope_id).contains(scope_id):
+            self._refresh_scope_border()
+
+    def _on_all_colors_reset(self) -> None:
+        self._refresh_scope_border()
+
+    def _refresh_scope_border(self) -> None:
+        self._scope_color_scheme = None
+        self.init_scope_border()
+
+    def paintEvent(self, event) -> None:
+        QWidget.paintEvent(self, event)
+
+        if not self._scope_color_scheme:
+            return
+        layers = self._scope_color_scheme.step_border_layers
+        if not layers:
+            return
+        ScopeBorderRenderer.paint_border_layers(
+            self,
+            self._scope_color_scheme,
+            self.rect(),
+        )
 
 
 class ManagedWindowAction(str, Enum):

@@ -207,5 +207,3 @@ class StyledTextSizeCalculator:
         )
         return prepared.size + QSize(20, 10)
 
-    def from_text(self, text: str, font: QFont) -> QSize:
-        return self.from_layout(text, font)

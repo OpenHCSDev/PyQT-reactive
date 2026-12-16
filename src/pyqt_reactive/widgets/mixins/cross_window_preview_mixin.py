@@ -9,7 +9,7 @@ SIMPLIFIED ARCHITECTURE:
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import Any, Callable, Dict, Optional, Set
+from typing import Any, Callable, Dict, Optional
 import logging
 
 logger = logging.getLogger(__name__)
@@ -63,48 +63,6 @@ class CrossWindowPreviewMixin:
         """Called when any live context value changes. Schedules debounced refresh."""
         logger.info(f"🔔 {type(self).__name__}._on_live_context_changed: scheduling preview update")
         self._schedule_preview_update()
-
-    # --- Preview field configuration -------------------------------------------
-    def enable_preview_for_field(
-        self,
-        field_path: str,
-        formatter: Optional[Callable[[Any], str]] = None,
-        *,
-        scope_root: Optional[str] = None,  # kept for API compat, ignored
-        fallback_resolver: Optional[Callable[[Any, Dict[str, Any]], Any]] = None,
-    ) -> None:
-        """Enable preview label for a specific field.
-
-        Args:
-            field_path: Dot-separated field path (e.g., 'napari_streaming_config')
-            formatter: Optional formatter function. If None, uses str().
-            scope_root: IGNORED (kept for backward compatibility)
-            fallback_resolver: Optional resolver for computing value from context
-        """
-        self._preview_fields[field_path] = formatter or str
-        if fallback_resolver:
-            self._preview_field_fallbacks[field_path] = fallback_resolver
-
-    def disable_preview_for_field(self, field_path: str) -> None:
-        """Disable preview label for a specific field."""
-        self._preview_fields.pop(field_path, None)
-        self._preview_field_fallbacks.pop(field_path, None)
-
-    def is_preview_enabled(self, field_path: str) -> bool:
-        """Check if preview is enabled for a specific field."""
-        return field_path in self._preview_fields
-
-    def format_preview_value(self, field_path: str, value: Any) -> str:
-        """Format a value for preview display using the registered formatter."""
-        formatter = self._preview_fields.get(field_path, str)
-        try:
-            return formatter(value)
-        except Exception:
-            return str(value)
-
-    def get_enabled_preview_fields(self) -> Set[str]:
-        """Get the set of all enabled preview field paths."""
-        return set(self._preview_fields.keys())
 
     def _apply_preview_field_fallback(
         self, field_path: str, context: Optional[Dict[str, Any]] = None

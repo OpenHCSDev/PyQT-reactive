@@ -28,14 +28,3 @@ class DetachableActionBar(QWidget):
         return self
 
 
-class DetachableActionBarHost:
-    """Mixin for widgets that expose a detachable action bar."""
-
-    _action_buttons_container: DetachableActionBar
-    _render_header: bool
-
-    def get_action_buttons(self) -> QWidget | None:
-        """Return externally renderable actions when this widget owns no header."""
-        return self._action_buttons_container.external_widget(
-            render_header=self._render_header
-        )

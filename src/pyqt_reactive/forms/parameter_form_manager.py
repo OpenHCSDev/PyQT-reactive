@@ -45,7 +45,6 @@ from formbridge.services.flag_context_manager import FlagContextManager
 from pyqt_reactive.services.signal_service import SignalService
 from pyqt_reactive.services.value_collection_service import ValueCollectionService
 from pyqt_reactive.theming import ColorScheme
-from pyqt_reactive.widgets.shared.config_tree_contracts import ConfigTreeFlashManager
 
 from .form_init_service import FormBuildOrchestrator, FormBuildTransaction
 from formbridge.forms.layout_constants import CURRENT_LAYOUT
@@ -57,6 +56,10 @@ from .widget_creation_types import _CombinedMeta
 # timer decorator made optional
 from .widget_operations import WidgetOperations
 from .widget_strategies import create_pyqt6_widget
+from typing import Any
+from PySide6.QtWidgets import QTreeWidget
+from pyqt_reactive.widgets.shared.config_tree_contracts import TreeFlashColorProvider
+from abc import abstractmethod
 
 try:
     from formbridge.core.performance_monitor import timer
@@ -165,7 +168,7 @@ class ParameterFormManager(
     QWidget,
     ParameterFormManagerABC,
     FlashMixin,
-    ConfigTreeFlashManager,
+    TreeFlashColorProvider,
     metaclass=_CombinedMeta,
 ):
     """
@@ -190,6 +193,7 @@ class ParameterFormManager(
     - Proper ABC inheritance with metaclass conflict resolution
     """
 
+    _on_build_complete_callbacks: list[Callable[[], None]]
     parameter_changed = Signal(str, object)  # param_name, value
     form_build_failed = Signal(object)
     form_build_completed = Signal()
@@ -1476,3 +1480,18 @@ class ParameterFormManager(
         Used by ConfigWindow to repaint tree widget using same flash source of truth.
         """
         self._extra_repaint_callbacks.append(callback)
+
+    @abstractmethod
+    def _get_scoped_flash_key(self, key: str) -> str:
+        """Return the scoped ObjectState path used by the flash coordinator."""
+        ...
+
+    @abstractmethod
+    def register_flash_tree_item(
+        self,
+        key: str,
+        tree: QTreeWidget,
+        get_index: Callable[[], Any],
+    ) -> None:
+        """Register a tree item with the flash coordinator."""
+        ...

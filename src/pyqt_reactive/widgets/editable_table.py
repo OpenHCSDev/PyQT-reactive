@@ -1093,13 +1093,6 @@ class EditableTableController(Generic[EditableRowT]):
                     self.table.blockSignals(table_signals_blocked)
                     self.update_guard.remember_rows(self.row_values())
 
-    def set_placeholder_text_style(self, active: bool) -> None:
-        """Apply inherited-preview text styling to every rendered table cell."""
-
-        with self.update_guard:
-            self.apply_placeholder_text_style_to_table(self.table, active)
-            self.update_guard.remember_rows(self.row_values())
-
     @classmethod
     def apply_placeholder_text_style_to_table(
         cls,

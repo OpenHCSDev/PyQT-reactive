@@ -120,446 +120,15 @@ class AbstractManagerWidgetCodeDocumentDriver(WindowCodeDocumentDriver):
         self._widget.apply_code_document_source(source)
 
 
-class ManagerUiLifecycleMixin:
-    """UI setup, status, preview refresh, and teardown behavior."""
-
-    def setup_ui(self) -> None:
-        """
-        Create UI with QSplitter for resizable list/buttons layout.
-
-        Uses VERTICAL orientation (list above buttons) to match current behavior.
-        Subclass can override to add custom elements (e.g., PlateManager status scrolling).
-        """
-        ui_parts = setup_manager_widget_ui(
-            owner=self,
-            title=self.TITLE,
-            color_scheme=self.color_scheme,
-            enable_status_scrolling=self.ENABLE_STATUS_SCROLLING,
-            button_configs=self.BUTTON_CONFIGS,
-            on_action=self.handle_button_action,
-            button_grid_columns=self.BUTTON_GRID_COLUMNS,
-        )
-        self.manager_header = ui_parts.manager_header
-        self.item_list = ui_parts.item_list
-        self.button_panel = ui_parts.button_panel
-        self.buttons = self.button_panel.buttons
-
-    def setup_manager_connections(self) -> None:
-        """
-        Setup base signal connections for list-manager widget events.
-
-        Subclasses that expose their own setup_connections() should call this
-        first, then wire subclass-specific signals.
-        """
-        # Selection changes
-        self.item_list.itemSelectionChanged.connect(self._on_selection_changed)
-
-        # Double-click
-        self.item_list.itemDoubleClicked.connect(self._on_item_double_clicked)
-
-        # Reordering
-        self.item_list.items_reordered.connect(self._on_items_reordered)
-
-        # Status messages
-        self.status_message.connect(self.update_status)
-
-    def on_time_travel_complete(self, dirty_states, triggering_scope):
-        """Refresh list after time travel. Subclasses can override for custom reloads."""
-        del dirty_states, triggering_scope
-        self._time_travel_binding.refresh_after_time_travel(self)
-
-    def update_status(self, message: str) -> None:
-        """Update status label with optional auto-scrolling marquee."""
-        self._status_controller.update(
-            message=message,
-            context=self,
-            manager_header=self.manager_header,
-        )
-
-    def resizeEvent(self, event) -> None:
-        """Handle resize to recalculate status scrolling."""
-        super().resizeEvent(event)
-        self._status_controller.recalculate_after_resize(
-            context=self,
-            manager_header=self.manager_header,
-        )
-
-    def _find_main_window(self):
-        """Return the main window owned by the required service adapter."""
-        return self.service_adapter.main_window
-
-    @property
-    def has_list_navigation_items(self) -> bool:
-        """Return whether list navigation can resolve item ids."""
-        return self._list_visual_state.has_navigation_items
-
-    def clear_list_visual_state(self) -> None:
-        """Clear list flash subscriptions and navigation geometry."""
-        self._list_visual_state.reset_context()
-
-    def _visual_repaint(self) -> None:
-        """Trigger single repaint after all items updated (VisualUpdateMixin)."""
-        if self.item_list:
-            self.item_list.update()
-
-    def _execute_text_update(self) -> None:
-        """Execute text/placeholder update (VisualUpdateMixin)."""
-        self.update_item_list()
-
-    def _on_live_context_changed(self) -> None:
-        """Override CrossWindowPreviewMixin to use unified visual update batching."""
-        self.queue_visual_update()
-
-    def _handle_full_preview_refresh(self) -> None:
-        """Override: Replaced by _execute_text_update via VisualUpdateMixin."""
-        self.update_item_list()
-
-    def closeEvent(self, event):
-        """Ensure time travel callbacks are unregistered."""
-        self._time_travel_binding.disconnect()
-        self._list_visual_state.dispose()
-        super().closeEvent(event)
 
 
-class ManagerActionWorkflowMixin:
-    """Action dispatch, CRUD actions, and edited-code workflow behavior."""
-
-    def handle_button_action(self, action: str) -> None:
-        """Dispatch a button action through the manager action controller."""
-        self._action_controller.dispatch(self._action_operations(), action)
-
-    def _action_operations(self) -> ManagerActionOperations:
-        """Return the nominal operation port consumed by ManagerActionController."""
-        if self.ACTION_REGISTRY or self.DYNAMIC_ACTIONS:
-            raise NotImplementedError(
-                "String-based ACTION_REGISTRY/DYNAMIC_ACTIONS are no longer supported; "
-                "override _action_handlers() and _dynamic_action_handlers() with bound callables."
-            )
-
-        return ManagerActionOperations(
-            code_editor=QtCodeEditorSurface(self),
-            action_handlers=self._action_handlers(),
-            dynamic_action_handlers=self._dynamic_action_handlers(),
-            run_async=self.service_adapter.execute_async_operation,
-            selected_items=self.get_selected_items,
-            item_name_singular=self.ITEM_NAME_SINGULAR,
-            item_name_plural=self.ITEM_NAME_PLURAL,
-            show_error=self.service_adapter.show_error_dialog,
-            validate_delete=self.validate_delete,
-            perform_delete=self.perform_delete,
-            update_item_list=self.update_item_list,
-            emit_items_changed=self._emit_items_changed,
-            emit_status=self.status_message.emit,
-            show_item_editor=self.show_item_editor,
-            validate_code_action=lambda: True,
-            code_payload=self.CODE_EDITOR_PAYLOAD,
-            pre_code_execution=self._pre_code_execution,
-            patch_lazy_constructors=patch_lazy_constructors,
-            migrate_code_namespace=self.handle_code_execution_error,
-            validate_code_namespace=self.validate_executed_code,
-            apply_code_namespace=self.apply_executed_code,
-            post_code_execution=ObjectStateRegistry.increment_token,
-        )
-
-    def _action_handlers(self) -> Dict[str, ManagerActionHandler]:
-        """Return bound action handlers keyed by button action id."""
-        return {}
-
-    def _dynamic_action_handlers(self) -> Dict[str, ManagerDynamicActionHandler]:
-        """Return bound dynamic action resolvers keyed by button action id."""
-        return {}
-
-    def action_delete(self) -> None:
-        """Delete selected items through the manager action controller."""
-        self._action_controller.delete_selected(self._action_operations())
-
-    def action_edit(self) -> None:
-        """Edit the first selected item through the manager action controller."""
-        self._action_controller.edit_selected(self._action_operations())
-
-    def action_code(self) -> None:
-        """Open the code editor through the manager action controller."""
-        self._action_controller.open_code_editor(self._action_operations())
-
-    def _handle_edited_code(self, code: str) -> None:
-        """Execute edited code through the manager action controller."""
-        self._action_controller.apply_edited_code(self._action_operations(), code)
-
-    def validate_code_document_source(self, code: str) -> None:
-        """Validate code-document source through the manager action controller."""
-        self._action_controller.validate_edited_code(self._action_operations(), code)
-
-    def apply_code_document_source(self, code: str) -> None:
-        """Apply code-document source through the interactive code path."""
-        self._handle_edited_code(code)
-
-    def _pre_code_execution(self) -> None:
-        """
-        Pre-processing before code execution (optional hook).
-
-        PlateManager: Open pipeline editor window
-        PipelineEditor: No-op
-        """
-        pass
-
-    def handle_code_execution_error(self, code: str, error: Exception, namespace: dict) -> Optional[dict]:
-        """
-        Handle code execution error, optionally returning migrated namespace.
-
-        Return new namespace dict to continue, or None to re-raise the error.
-
-        PipelineEditor: Handle old-format step constructors (group_by/variable_components)
-        PlateManager: Return None (no migration support)
-        """
-        return self.code_execution_workflow.migration_namespace(code, error)
-
-    def apply_executed_code(self, namespace: dict) -> bool:
-        """
-        Apply executed code namespace to widget state.
-
-        Extract expected variables from namespace and update internal state.
-        Return True if successful, False if required variables missing.
-
-        PipelineEditor: Extract 'pipeline_steps', update self.pipeline_steps
-        PlateManager: Extract 'plate_paths', 'pipeline_data', etc.
-        """
-        if self.code_execution_workflow.apply_namespace(namespace):
-            return True
-        logger.warning(f"{type(self).__name__}.apply_executed_code not implemented")
-        return False
-
-    def validate_executed_code(self, namespace: dict) -> bool:
-        """Validate executed code namespace without changing widget state."""
-        if self.code_execution_workflow.validate_namespace(namespace):
-            return True
-        logger.warning(f"{type(self).__name__}.validate_executed_code not implemented")
-        return False
 
 
-class ManagerSelectionWorkflowMixin:
-    """Selection, activation, and reorder workflow behavior."""
-
-    def window_navigation_driver(self) -> ListItemWindowNavigationDriver:
-        """Bind generic list navigation to the existing selection owner."""
-        return ListItemWindowNavigationDriver(
-            select_item=lambda item_id: self._selection_controller.select_item_id(
-                self._selection_operations(), item_id
-            ),
-            has_navigation_items=lambda: self.item_list.count() > 0,
-            contains_item=lambda item_id: self._selection_controller.row_item_for_id(
-                self._selection_operations(), item_id
-            )
-            is not None,
-        )
-
-    def get_selected_items(self) -> List[ManagerItemT]:
-        """Get currently selected backing items."""
-        return self._selection_controller.selected_items(
-            self._selection_operations()
-        )
-
-    def _on_selection_changed(self) -> None:
-        """Handle selection change with deselection prevention."""
-        self._selection_controller.handle_selection_changed(
-            self._selection_operations()
-        )
-
-    def _on_item_double_clicked(self, list_item: QListWidgetItem) -> None:
-        """Handle list item double-click activation."""
-        self._selection_controller.handle_item_activated(
-            self._selection_operations(),
-            list_item,
-        )
-
-    def _selection_operations(self) -> ManagerSelectionOperations:
-        """Return the nominal operation port consumed by ManagerSelectionController."""
-        return ManagerSelectionOperations(
-            surface=QtManagerListSurface(
-                self.item_list,
-                lambda: self._item_access.state_binding.selection_signal(self),
-            ),
-            item_from_row_data=self._item_access.item_from_list_item,
-            item_id=self._item_access.item_hooks.item_id,
-            should_preserve_selection=lambda: self._item_access.item_hooks.should_preserve_selection(self),
-            current_selection_id=lambda: self._item_access.state_binding.current_selection_id(self),
-            set_selection_id=lambda item_id: self._item_access.state_binding.set_selection_id(self, item_id),
-            selected_payload=self.SELECTION_PAYLOAD_PROJECTION.selected,
-            cleared_payload=self.SELECTION_CLEARED_PAYLOAD,
-            in_time_travel=lambda: self._time_travel_binding.in_time_travel,
-            update_button_states=self.update_button_states,
-            handle_item_activated=lambda item: self.action_edit(),
-        )
-
-    def _on_items_reordered(self, from_index: int, to_index: int) -> None:
-        """Handle item reordering from drag/drop."""
-        self._reorder_controller.handle_reordered(
-            self._reorder_operations(),
-            from_index,
-            to_index,
-        )
-
-    def _reorder_operations(self) -> ManagerReorderOperations:
-        """Return the nominal operation port consumed by ManagerReorderController."""
-        return ManagerReorderOperations(
-            list_widget=self.item_list,
-            item_from_list_item=self._item_access.item_from_list_item,
-            item_id=self._item_access.item_hooks.item_id,
-            item_name_singular=self.ITEM_NAME_SINGULAR,
-            item_name_plural=self.ITEM_NAME_PLURAL,
-            reorder_items=self._handle_items_reordered,
-            emit_items_changed=self._emit_items_changed,
-            update_item_list=self.update_item_list,
-            emit_status=self.status_message.emit,
-        )
-
-    def _handle_items_reordered(self, from_index: int, to_index: int) -> None:
-        """Reorder backing list and call _post_reorder() hook."""
-        items = self._item_access.state_binding.items(self)
-        item = items.pop(from_index)
-        items.insert(to_index, item)
-        self._post_reorder()
 
 
-class ManagerListUpdateWorkflowMixin:
-    """List update operation construction and display-building behavior."""
-
-    def update_item_list(self) -> None:
-        """
-        Template: Update the item list with in-place optimization.
-
-        Flow:
-        1. Check for placeholder condition → show placeholder if needed
-        2. Pre-update hook (collect context, normalize state)
-        3. Update with optimization: in-place text update if structure unchanged
-        4. Post-update hook (auto-select first if needed)
-        5. Update button states
-        """
-        self._list_updater.update(self._list_update_operations())
-
-    def queue_list_scope_visual_update(
-        self,
-        scope_id: str,
-        changed_paths: set[str] | None = None,
-    ) -> None:
-        """Queue a row-only visual refresh for one ObjectState-backed list item."""
-        if not scope_id:
-            return
-        self._pending_list_visual_scope_ids.setdefault(scope_id, set()).update(
-            changed_paths or set()
-        )
-        if not self._list_scope_visual_update_timer.isActive():
-            self._list_scope_visual_update_timer.start(0)
-
-    def _flush_list_scope_visual_updates(self) -> None:
-        """Apply pending row-only manager-list refreshes in one Qt tick."""
-        if not self._pending_list_visual_scope_ids:
-            return
-        changed_paths_by_scope = {
-            scope_id: set(changed_paths)
-            for scope_id, changed_paths in self._pending_list_visual_scope_ids.items()
-        }
-        scope_ids = set(changed_paths_by_scope)
-        self._pending_list_visual_scope_ids.clear()
-        refreshed = self._list_updater.refresh_scopes(
-            self._list_update_operations(),
-            scope_ids,
-            changed_paths_by_scope,
-        )
-        if refreshed:
-            self._visual_repaint()
-
-    def _list_update_operations(
-        self,
-    ) -> ManagerListUpdateOperations[
-        ManagerItemT,
-        ListUpdateContextT | None,
-        StyledText | str,
-        ManagerItemT,
-        str | None,
-        bool,
-    ]:
-        """Return the nominal operation port consumed by ManagerListUpdater."""
-        return ManagerListUpdateOperations(
-            item_list=self.item_list,
-            backing_items=self._item_access.state_binding.items(self),
-            should_preserve_selection=lambda: self._item_access.item_hooks.should_preserve_selection(self),
-            placeholder=self._get_list_placeholder,
-            prepare_update=self.prepare_list_update,
-            clear_scope_cache=self._item_access.clear_scope_cache,
-            subscribed_scope_ids=self._list_visual_state.subscribed_scope_ids,
-            scope_for_item=self._item_access.scope_for_item,
-            cleanup_flash_subscriptions=self._list_visual_state.cleanup,
-            clear_scope_to_list_item=self._list_visual_state.clear_scope_to_list_item,
-            format_item=self._format_item_content,
-            should_refresh_text_for_scope_change=self._should_refresh_list_item_text_for_scope_change,
-            list_item_data_for=self._item_access.item_hooks.list_item_data_for,
-            tooltip_for=self._get_list_item_tooltip,
-            extra_data_for=self._get_list_item_extra_data,
-            set_styling_roles=self._list_visual_state.set_item_styling_roles,
-            refresh_styling_roles=self._list_visual_state.refresh_item_styling_roles,
-            apply_scope_color=self._list_visual_state.apply_scope_color,
-            subscribe_flash=self._list_visual_state.subscribe_flash,
-            post_update=self._post_update_list,
-            update_button_states=self.update_button_states,
-        )
-
-    def _should_refresh_list_item_text_for_scope_change(
-        self,
-        item: ManagerItemT,
-        changed_paths: set[str],
-    ) -> bool:
-        """Return whether changed ObjectState paths affect declared row text."""
-        del item
-        item_format = self.LIST_ITEM_FORMAT
-        if item_format is None:
-            return True
-        config = self._preview_formatter.config
-        if config.show_active_configs or (
-            item_format.append_signature_diff_fields and config.show_modified_fields
-        ):
-            return True
-
-        display_paths = set(item_format.first_line)
-        display_paths.update(item_format.preview_line)
-        if item_format.detail_line_field:
-            display_paths.add(item_format.detail_line_field)
-        if not display_paths:
-            return False
-
-        return any(
-            DottedFieldPath(display_path).intersects_path(changed_path)
-            for changed_path in changed_paths
-            for display_path in display_paths
-        )
-
-    def build_item_display_from_format(
-        self,
-        item: ManagerItemT,
-        item_name: str,
-        status_prefix: str = "",
-        detail_line: str = "",
-    ) -> 'StyledText':
-        """Build StyledText using declarative LIST_ITEM_FORMAT config."""
-        return self._item_display_builder.build_from_format(
-            item=item,
-            item_name=item_name,
-            item_format=self.LIST_ITEM_FORMAT,
-            status_prefix=status_prefix,
-            detail_line=detail_line,
-        )
-
-    def set_preview_config(self, config: FormattingConfig) -> None:
-        """Apply one preview policy to formatting and layout, then refresh rows."""
-        self._preview_formatter.config = config
-        self.item_list.setWordWrap(config.wrap_lines)
-        self.update_item_list()
 
 
 class AbstractManagerWidget(
-    ManagerUiLifecycleMixin,
-    ManagerActionWorkflowMixin,
-    ManagerSelectionWorkflowMixin,
-    ManagerListUpdateWorkflowMixin,
     QWidget,
     CrossWindowPreviewMixin,
     FlashMixin,
@@ -899,3 +468,422 @@ class AbstractManagerWidget(
     ) -> Optional[str]:
         """Return the ObjectState scope id represented by a list item."""
         ...
+
+    def handle_button_action(self, action: str) -> None:
+        """Dispatch a button action through the manager action controller."""
+        self._action_controller.dispatch(self._action_operations(), action)
+
+    def _action_operations(self) -> ManagerActionOperations:
+        """Return the nominal operation port consumed by ManagerActionController."""
+        if self.ACTION_REGISTRY or self.DYNAMIC_ACTIONS:
+            raise NotImplementedError(
+                "String-based ACTION_REGISTRY/DYNAMIC_ACTIONS are no longer supported; "
+                "override _action_handlers() and _dynamic_action_handlers() with bound callables."
+            )
+
+        return ManagerActionOperations(
+            code_editor=QtCodeEditorSurface(self),
+            action_handlers=self._action_handlers(),
+            dynamic_action_handlers=self._dynamic_action_handlers(),
+            run_async=self.service_adapter.execute_async_operation,
+            selected_items=self.get_selected_items,
+            item_name_singular=self.ITEM_NAME_SINGULAR,
+            item_name_plural=self.ITEM_NAME_PLURAL,
+            show_error=self.service_adapter.show_error_dialog,
+            validate_delete=self.validate_delete,
+            perform_delete=self.perform_delete,
+            update_item_list=self.update_item_list,
+            emit_items_changed=self._emit_items_changed,
+            emit_status=self.status_message.emit,
+            show_item_editor=self.show_item_editor,
+            validate_code_action=lambda: True,
+            code_payload=self.CODE_EDITOR_PAYLOAD,
+            pre_code_execution=self._pre_code_execution,
+            patch_lazy_constructors=patch_lazy_constructors,
+            migrate_code_namespace=self.handle_code_execution_error,
+            validate_code_namespace=self.validate_executed_code,
+            apply_code_namespace=self.apply_executed_code,
+            post_code_execution=ObjectStateRegistry.increment_token,
+        )
+
+    def _action_handlers(self) -> Dict[str, ManagerActionHandler]:
+        """Return bound action handlers keyed by button action id."""
+        return {}
+
+    def _dynamic_action_handlers(self) -> Dict[str, ManagerDynamicActionHandler]:
+        """Return bound dynamic action resolvers keyed by button action id."""
+        return {}
+
+    def action_delete(self) -> None:
+        """Delete selected items through the manager action controller."""
+        self._action_controller.delete_selected(self._action_operations())
+
+    def action_edit(self) -> None:
+        """Edit the first selected item through the manager action controller."""
+        self._action_controller.edit_selected(self._action_operations())
+
+    def action_code(self) -> None:
+        """Open the code editor through the manager action controller."""
+        self._action_controller.open_code_editor(self._action_operations())
+
+    def _handle_edited_code(self, code: str) -> None:
+        """Execute edited code through the manager action controller."""
+        self._action_controller.apply_edited_code(self._action_operations(), code)
+
+    def validate_code_document_source(self, code: str) -> None:
+        """Validate code-document source through the manager action controller."""
+        self._action_controller.validate_edited_code(self._action_operations(), code)
+
+    def apply_code_document_source(self, code: str) -> None:
+        """Apply code-document source through the interactive code path."""
+        self._handle_edited_code(code)
+
+    def _pre_code_execution(self) -> None:
+        """
+        Pre-processing before code execution (optional hook).
+
+        PlateManager: Open pipeline editor window
+        PipelineEditor: No-op
+        """
+        pass
+
+    def handle_code_execution_error(self, code: str, error: Exception, namespace: dict) -> Optional[dict]:
+        """
+        Handle code execution error, optionally returning migrated namespace.
+
+        Return new namespace dict to continue, or None to re-raise the error.
+
+        PipelineEditor: Handle old-format step constructors (group_by/variable_components)
+        PlateManager: Return None (no migration support)
+        """
+        return self.code_execution_workflow.migration_namespace(code, error)
+
+    def apply_executed_code(self, namespace: dict) -> bool:
+        """
+        Apply executed code namespace to widget state.
+
+        Extract expected variables from namespace and update internal state.
+        Return True if successful, False if required variables missing.
+
+        PipelineEditor: Extract 'pipeline_steps', update self.pipeline_steps
+        PlateManager: Extract 'plate_paths', 'pipeline_data', etc.
+        """
+        if self.code_execution_workflow.apply_namespace(namespace):
+            return True
+        logger.warning(f"{type(self).__name__}.apply_executed_code not implemented")
+        return False
+
+    def validate_executed_code(self, namespace: dict) -> bool:
+        """Validate executed code namespace without changing widget state."""
+        if self.code_execution_workflow.validate_namespace(namespace):
+            return True
+        logger.warning(f"{type(self).__name__}.validate_executed_code not implemented")
+        return False
+
+    def update_item_list(self) -> None:
+        """
+        Template: Update the item list with in-place optimization.
+
+        Flow:
+        1. Check for placeholder condition → show placeholder if needed
+        2. Pre-update hook (collect context, normalize state)
+        3. Update with optimization: in-place text update if structure unchanged
+        4. Post-update hook (auto-select first if needed)
+        5. Update button states
+        """
+        self._list_updater.update(self._list_update_operations())
+
+    def queue_list_scope_visual_update(
+        self,
+        scope_id: str,
+        changed_paths: set[str] | None = None,
+    ) -> None:
+        """Queue a row-only visual refresh for one ObjectState-backed list item."""
+        if not scope_id:
+            return
+        self._pending_list_visual_scope_ids.setdefault(scope_id, set()).update(
+            changed_paths or set()
+        )
+        if not self._list_scope_visual_update_timer.isActive():
+            self._list_scope_visual_update_timer.start(0)
+
+    def _flush_list_scope_visual_updates(self) -> None:
+        """Apply pending row-only manager-list refreshes in one Qt tick."""
+        if not self._pending_list_visual_scope_ids:
+            return
+        changed_paths_by_scope = {
+            scope_id: set(changed_paths)
+            for scope_id, changed_paths in self._pending_list_visual_scope_ids.items()
+        }
+        scope_ids = set(changed_paths_by_scope)
+        self._pending_list_visual_scope_ids.clear()
+        refreshed = self._list_updater.refresh_scopes(
+            self._list_update_operations(),
+            scope_ids,
+            changed_paths_by_scope,
+        )
+        if refreshed:
+            self._visual_repaint()
+
+    def _list_update_operations(
+        self,
+    ) -> ManagerListUpdateOperations[
+        ManagerItemT,
+        ListUpdateContextT | None,
+        StyledText | str,
+        ManagerItemT,
+        str | None,
+        bool,
+    ]:
+        """Return the nominal operation port consumed by ManagerListUpdater."""
+        return ManagerListUpdateOperations(
+            item_list=self.item_list,
+            backing_items=self._item_access.state_binding.items(self),
+            should_preserve_selection=lambda: self._item_access.item_hooks.should_preserve_selection(self),
+            placeholder=self._get_list_placeholder,
+            prepare_update=self.prepare_list_update,
+            clear_scope_cache=self._item_access.clear_scope_cache,
+            subscribed_scope_ids=self._list_visual_state.subscribed_scope_ids,
+            scope_for_item=self._item_access.scope_for_item,
+            cleanup_flash_subscriptions=self._list_visual_state.cleanup,
+            clear_scope_to_list_item=self._list_visual_state.clear_scope_to_list_item,
+            format_item=self._format_item_content,
+            should_refresh_text_for_scope_change=self._should_refresh_list_item_text_for_scope_change,
+            list_item_data_for=self._item_access.item_hooks.list_item_data_for,
+            tooltip_for=self._get_list_item_tooltip,
+            extra_data_for=self._get_list_item_extra_data,
+            set_styling_roles=self._list_visual_state.set_item_styling_roles,
+            refresh_styling_roles=self._list_visual_state.refresh_item_styling_roles,
+            apply_scope_color=self._list_visual_state.apply_scope_color,
+            subscribe_flash=self._list_visual_state.subscribe_flash,
+            post_update=self._post_update_list,
+            update_button_states=self.update_button_states,
+        )
+
+    def _should_refresh_list_item_text_for_scope_change(
+        self,
+        item: ManagerItemT,
+        changed_paths: set[str],
+    ) -> bool:
+        """Return whether changed ObjectState paths affect declared row text."""
+        del item
+        item_format = self.LIST_ITEM_FORMAT
+        if item_format is None:
+            return True
+        config = self._preview_formatter.config
+        if config.show_active_configs or (
+            item_format.append_signature_diff_fields and config.show_modified_fields
+        ):
+            return True
+
+        display_paths = set(item_format.first_line)
+        display_paths.update(item_format.preview_line)
+        if item_format.detail_line_field:
+            display_paths.add(item_format.detail_line_field)
+        if not display_paths:
+            return False
+
+        return any(
+            DottedFieldPath(display_path).intersects_path(changed_path)
+            for changed_path in changed_paths
+            for display_path in display_paths
+        )
+
+    def build_item_display_from_format(
+        self,
+        item: ManagerItemT,
+        item_name: str,
+        status_prefix: str = "",
+        detail_line: str = "",
+    ) -> 'StyledText':
+        """Build StyledText using declarative LIST_ITEM_FORMAT config."""
+        return self._item_display_builder.build_from_format(
+            item=item,
+            item_name=item_name,
+            item_format=self.LIST_ITEM_FORMAT,
+            status_prefix=status_prefix,
+            detail_line=detail_line,
+        )
+
+    def set_preview_config(self, config: FormattingConfig) -> None:
+        """Apply one preview policy to formatting and layout, then refresh rows."""
+        self._preview_formatter.config = config
+        self.item_list.setWordWrap(config.wrap_lines)
+        self.update_item_list()
+
+    def window_navigation_driver(self) -> ListItemWindowNavigationDriver:
+        """Bind generic list navigation to the existing selection owner."""
+        return ListItemWindowNavigationDriver(
+            select_item=lambda item_id: self._selection_controller.select_item_id(
+                self._selection_operations(), item_id
+            ),
+            has_navigation_items=lambda: self.item_list.count() > 0,
+            contains_item=lambda item_id: self._selection_controller.row_item_for_id(
+                self._selection_operations(), item_id
+            )
+            is not None,
+        )
+
+    def get_selected_items(self) -> List[ManagerItemT]:
+        """Get currently selected backing items."""
+        return self._selection_controller.selected_items(
+            self._selection_operations()
+        )
+
+    def _on_selection_changed(self) -> None:
+        """Handle selection change with deselection prevention."""
+        self._selection_controller.handle_selection_changed(
+            self._selection_operations()
+        )
+
+    def _on_item_double_clicked(self, list_item: QListWidgetItem) -> None:
+        """Handle list item double-click activation."""
+        self._selection_controller.handle_item_activated(
+            self._selection_operations(),
+            list_item,
+        )
+
+    def _selection_operations(self) -> ManagerSelectionOperations:
+        """Return the nominal operation port consumed by ManagerSelectionController."""
+        return ManagerSelectionOperations(
+            surface=QtManagerListSurface(
+                self.item_list,
+                lambda: self._item_access.state_binding.selection_signal(self),
+            ),
+            item_from_row_data=self._item_access.item_from_list_item,
+            item_id=self._item_access.item_hooks.item_id,
+            should_preserve_selection=lambda: self._item_access.item_hooks.should_preserve_selection(self),
+            current_selection_id=lambda: self._item_access.state_binding.current_selection_id(self),
+            set_selection_id=lambda item_id: self._item_access.state_binding.set_selection_id(self, item_id),
+            selected_payload=self.SELECTION_PAYLOAD_PROJECTION.selected,
+            cleared_payload=self.SELECTION_CLEARED_PAYLOAD,
+            in_time_travel=lambda: self._time_travel_binding.in_time_travel,
+            update_button_states=self.update_button_states,
+            handle_item_activated=lambda item: self.action_edit(),
+        )
+
+    def _on_items_reordered(self, from_index: int, to_index: int) -> None:
+        """Handle item reordering from drag/drop."""
+        self._reorder_controller.handle_reordered(
+            self._reorder_operations(),
+            from_index,
+            to_index,
+        )
+
+    def _reorder_operations(self) -> ManagerReorderOperations:
+        """Return the nominal operation port consumed by ManagerReorderController."""
+        return ManagerReorderOperations(
+            list_widget=self.item_list,
+            item_from_list_item=self._item_access.item_from_list_item,
+            item_id=self._item_access.item_hooks.item_id,
+            item_name_singular=self.ITEM_NAME_SINGULAR,
+            item_name_plural=self.ITEM_NAME_PLURAL,
+            reorder_items=self._handle_items_reordered,
+            emit_items_changed=self._emit_items_changed,
+            update_item_list=self.update_item_list,
+            emit_status=self.status_message.emit,
+        )
+
+    def _handle_items_reordered(self, from_index: int, to_index: int) -> None:
+        """Reorder backing list and call _post_reorder() hook."""
+        items = self._item_access.state_binding.items(self)
+        item = items.pop(from_index)
+        items.insert(to_index, item)
+        self._post_reorder()
+
+    def setup_ui(self) -> None:
+        """
+        Create UI with QSplitter for resizable list/buttons layout.
+
+        Uses VERTICAL orientation (list above buttons) to match current behavior.
+        Subclass can override to add custom elements (e.g., PlateManager status scrolling).
+        """
+        ui_parts = setup_manager_widget_ui(
+            owner=self,
+            title=self.TITLE,
+            color_scheme=self.color_scheme,
+            enable_status_scrolling=self.ENABLE_STATUS_SCROLLING,
+            button_configs=self.BUTTON_CONFIGS,
+            on_action=self.handle_button_action,
+            button_grid_columns=self.BUTTON_GRID_COLUMNS,
+        )
+        self.manager_header = ui_parts.manager_header
+        self.item_list = ui_parts.item_list
+        self.button_panel = ui_parts.button_panel
+        self.buttons = self.button_panel.buttons
+
+    def setup_manager_connections(self) -> None:
+        """
+        Setup base signal connections for list-manager widget events.
+
+        Subclasses that expose their own setup_connections() should call this
+        first, then wire subclass-specific signals.
+        """
+        # Selection changes
+        self.item_list.itemSelectionChanged.connect(self._on_selection_changed)
+
+        # Double-click
+        self.item_list.itemDoubleClicked.connect(self._on_item_double_clicked)
+
+        # Reordering
+        self.item_list.items_reordered.connect(self._on_items_reordered)
+
+        # Status messages
+        self.status_message.connect(self.update_status)
+
+    def on_time_travel_complete(self, dirty_states, triggering_scope):
+        """Refresh list after time travel. Subclasses can override for custom reloads."""
+        del dirty_states, triggering_scope
+        self._time_travel_binding.refresh_after_time_travel(self)
+
+    def update_status(self, message: str) -> None:
+        """Update status label with optional auto-scrolling marquee."""
+        self._status_controller.update(
+            message=message,
+            context=self,
+            manager_header=self.manager_header,
+        )
+
+    def resizeEvent(self, event) -> None:
+        """Handle resize to recalculate status scrolling."""
+        super().resizeEvent(event)
+        self._status_controller.recalculate_after_resize(
+            context=self,
+            manager_header=self.manager_header,
+        )
+
+    def _find_main_window(self):
+        """Return the main window owned by the required service adapter."""
+        return self.service_adapter.main_window
+
+    @property
+    def has_list_navigation_items(self) -> bool:
+        """Return whether list navigation can resolve item ids."""
+        return self._list_visual_state.has_navigation_items
+
+    def clear_list_visual_state(self) -> None:
+        """Clear list flash subscriptions and navigation geometry."""
+        self._list_visual_state.reset_context()
+
+    def _visual_repaint(self) -> None:
+        """Trigger single repaint after all items updated (VisualUpdateMixin)."""
+        if self.item_list:
+            self.item_list.update()
+
+    def _execute_text_update(self) -> None:
+        """Execute text/placeholder update (VisualUpdateMixin)."""
+        self.update_item_list()
+
+    def _on_live_context_changed(self) -> None:
+        """Override CrossWindowPreviewMixin to use unified visual update batching."""
+        self.queue_visual_update()
+
+    def _handle_full_preview_refresh(self) -> None:
+        """Override: Replaced by _execute_text_update via VisualUpdateMixin."""
+        self.update_item_list()
+
+    def closeEvent(self, event):
+        """Ensure time travel callbacks are unregistered."""
+        self._time_travel_binding.disconnect()
+        self._list_visual_state.dispose()
+        super().closeEvent(event)

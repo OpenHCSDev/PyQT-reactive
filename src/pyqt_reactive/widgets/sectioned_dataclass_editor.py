@@ -152,7 +152,7 @@ class RenderedRowTable(RenderedFieldSection):
     controller: EditableTableController
 
     def show_alone(self, value: RawDisplayValue) -> bool:
-        section = cast(RowTableSection, self.section)
+        section = cast(TupleFieldSection, self.section)
         if not section.refreshes_alone:
             return False
         if self.controller.replace_all(section.rows_of(value.display_field(section.field_name))):
@@ -301,16 +301,14 @@ class TupleSummarySection(FieldSection):
         return RenderedFieldSection(group=group, section=self, table=table)
 
 
+
+
 @dataclass(frozen=True, kw_only=True)
-class RowTableSection(FieldSection):
-    """A section that edits a field through a table of typed rows.
+class TupleFieldSection(FieldSection):
+    """A row table over a field that is a tuple of ``row_type`` values.
 
-    ``row_type`` is a dataclass; its fields are the columns and each cell's
-    editor comes from the field's type (``DataclassFieldColumns``). A row type
-    whose field is a family of registered classes therefore offers every
-    registered member, including ones registered later.
-
-    Members say how the field value maps to rows and back.
+    Row ``i``, column ``c`` is the value at ``field[i].<column path>``, so
+    ObjectState can address single cells.
     """
 
     row_type: type
@@ -318,29 +316,34 @@ class RowTableSection(FieldSection):
     add_label: str
     remove_label: str = "Remove selected"
     refreshes_alone: bool = False
-    """A changed value of this field re-renders only this table. Declare it
-    only when no other section is computed from the field."""
+    def shown(self, value: RawDisplayValue) -> object:
+        return self.rows_of(value.display_field(self.field_name))
 
-    @abstractmethod
     def rows_of(self, field_value: object) -> tuple:
-        """The rows that show ``field_value``."""
+        return tuple(cast(tuple, field_value) or ())
 
-    @abstractmethod
     def value_of(self, rows: tuple, value: RawDisplayValue) -> object:
-        """The field value the rows declare."""
-
-    def rows_complete(self, rows: tuple) -> bool:
-        """Whether the rows can be written back yet."""
-
-        return True
+        return rows
 
     def semantic_binding(
         self,
         columns: DataclassFieldColumns,
     ) -> EditableTableSemanticBinding | None:
-        """How cells map to ObjectState paths below the field; none by default."""
+        return EditableTableSemanticBinding(
+            owner_field_name=self.field_name,
+            row_path_policy=IsomorphicDataclassRowPathPolicy(
+                row_value_type=self.row_type,
+                column_count=len(columns),
+            ),
+        )
 
-        return None
+    """A changed value of this field re-renders only this table. Declare it
+    only when no other section is computed from the field."""
+
+    def rows_complete(self, rows: tuple) -> bool:
+        """Whether the rows can be written back yet."""
+
+        return True
 
     def build(self, editor: SectionedDataclassEditor) -> RenderedRowTable:
         group, layout = self.field_group(editor)
@@ -368,36 +371,6 @@ class RowTableSection(FieldSection):
             (self.remove_label, lambda: editor.remove_selected_rows(field_name)),
         )
         return RenderedRowTable(group=group, section=self, table=table, controller=controller)
-
-
-@dataclass(frozen=True, kw_only=True)
-class TupleFieldSection(RowTableSection):
-    """A row table over a field that is a tuple of ``row_type`` values.
-
-    Row ``i``, column ``c`` is the value at ``field[i].<column path>``, so
-    ObjectState can address single cells.
-    """
-
-    def shown(self, value: RawDisplayValue) -> object:
-        return self.rows_of(value.display_field(self.field_name))
-
-    def rows_of(self, field_value: object) -> tuple:
-        return tuple(cast(tuple, field_value) or ())
-
-    def value_of(self, rows: tuple, value: RawDisplayValue) -> object:
-        return rows
-
-    def semantic_binding(
-        self,
-        columns: DataclassFieldColumns,
-    ) -> EditableTableSemanticBinding | None:
-        return EditableTableSemanticBinding(
-            owner_field_name=self.field_name,
-            row_path_policy=IsomorphicDataclassRowPathPolicy(
-                row_value_type=self.row_type,
-                column_count=len(columns),
-            ),
-        )
 
 
 # --- The enable checkbox in a group-box title --------------------------------
@@ -524,254 +497,10 @@ class AttachedTitleCheckbox(TitleCheckbox):
 # --- The editor's three concerns ---------------------------------------------
 
 
-class EditsRawDisplayValue(
-    ValueGettable,
-    ValueSettable,
-    ResolvedValuePreviewSettable,
-    RawResolvedValueSettable,
-    ChangeSignalEmitter,
-):
-    """Hold the edited and the shown value; a subclass says how to render one.
-
-    State, set by the widget's ``__init__``: ``_value`` and ``_change_callbacks``.
-    """
-
-    _value: RawDisplayValue
-    _change_callbacks: dict[Callable[[object], None], Callable[[], None]]
-
-    @abstractmethod
-    def show_value(self, incoming: RawDisplayValue) -> None:
-        """Take ``incoming`` as the current value and render it."""
-
-    @property
-    def shown(self) -> RawDisplayValue:
-        """The edited value together with the value on screen."""
-
-        return self._value
-
-    @property
-    def value(self) -> object:
-        """Value property used by pyqt-reactive signal adapters."""
-
-        return self._value.raw
-
-    def get_value(self) -> object:
-        return self._value.raw
-
-    def _raw_or_empty(self, raw: object | None) -> object:
-        return raw if raw is not None else type(self._value.raw)()
-
-    def set_value(self, value: object | None) -> None:
-        self.show_value(
-            RawDisplayValue.shown_as_edited(self._value.value_type, self._raw_or_empty(value))
-        )
-
-    def set_resolved_value_preview(self, value: object) -> None:
-        """Change the inherited values on screen without changing the edit value."""
-
-        self.show_value(self._value.displaying(value))
-
-    def set_raw_value_with_resolved_preview(
-        self,
-        raw_value: object | None,
-        resolved_value: object | None,
-    ) -> None:
-        raw = self._raw_or_empty(raw_value)
-        incoming = RawDisplayValue(
-            self._value.value_type,
-            raw,
-            resolved_value if resolved_value is not None else raw,
-        )
-        if incoming != self._value:
-            self.show_value(incoming)
-
-    def connect_change_signal(self, callback: Callable[[object], None]) -> None:
-        def emit_value() -> None:
-            callback(self.get_value())
-
-        self._change_callbacks[callback] = emit_value
-        self.changed.connect(emit_value)
-
-    def disconnect_change_signal(self, callback: Callable[[object], None]) -> None:
-        if callback in self._change_callbacks:
-            self.changed.disconnect(self._change_callbacks.pop(callback))
 
 
-class ShowsFieldSections(
-    ChildFieldChromeRefreshable,
-    ChildFieldIdentityProvider,
-    ChildFieldNavigationTargetProvider,
-    ChildFieldSemanticChromeRefreshable,
-    ChildSubfieldNavigationTargetProvider,
-    InlineDataclassRootResettable,
-):
-    """Build declared sections and answer a form's questions about child fields.
-
-    State, set by the widget's ``__init__``: ``chrome`` (in a form or
-    standalone), ``_rendered`` (the field sections on screen, by field name)
-    and ``sections_layout``.
-    """
-
-    chrome: ChildFieldChrome
-    _rendered: dict[str, RenderedFieldSection]
-    sections_layout: QVBoxLayout
-
-    @abstractmethod
-    def sections(self) -> tuple[EditorSection, ...]:
-        """The sections to show for the current value, top to bottom."""
-
-    def suggestions(self) -> RowSuggestionMap:
-        """Picker suggestions per row type; none unless a subclass has some."""
-
-        return MappingProxyType({})
-
-    def rendered(self, field_name: str) -> RenderedFieldSection:
-        """The widgets of the section that shows ``field_name``."""
-
-        return self._rendered[field_name]
-
-    def table(self, field_name: str) -> QTableWidget:
-        return self._rendered[field_name].table
-
-    def row_table(self, field_name: str) -> RenderedRowTable:
-        return cast(RenderedRowTable, self._rendered[field_name])
-
-    def refresh(self) -> None:
-        """Rebuild every section from the current value."""
-
-        while self.sections_layout.count():
-            widget = self.sections_layout.takeAt(0).widget()
-            if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
-        self._rendered = {}
-        self.chrome = self.chrome.emptied()
-        for section in self.sections():
-            rendered = section.build(cast("SectionedDataclassEditor", self))
-            self.sections_layout.addWidget(rendered.group)
-            rendered.add_to(self._rendered)
-        self.sections_layout.addStretch(1)
-        self.refresh_child_field_chrome()
-        for rendered_field in self._rendered.values():
-            rendered_field.settle()
-
-    def _form_chrome(self) -> InlineDataclassChildChrome:
-        if not isinstance(self.chrome, InlineDataclassChildChrome):
-            raise RuntimeError(f"{type(self).__name__} child fields require a form.")
-        return self.chrome
-
-    def child_field_identity(self, field_name: str) -> InlineDataclassChildFieldIdentity:
-        return self._form_chrome().child_identity(field_name)
-
-    def child_field_label(self, field_name: str):
-        chrome = self._form_chrome()
-        return chrome.labels[chrome.child_identity(field_name)]
-
-    def child_field_reset_button(self, field_name: str) -> QPushButton:
-        chrome = self._form_chrome()
-        return chrome.reset_buttons[chrome.child_identity(field_name)]
-
-    def child_field_navigation_target(self, field_name: str) -> QWidget | None:
-        return self.chrome.navigation_target(field_name)
-
-    def child_field_section_group(self, field_name: str) -> QWidget:
-        target = self.child_field_navigation_target(field_name)
-        if target is None:
-            raise RuntimeError(f"Child section {field_name!r} is not rendered.")
-        return target
-
-    def reset_inline_dataclass_fields(self) -> None:
-        self.chrome.reset_children()
-
-    def child_field_semantic_owner_paths(self) -> tuple[DottedFieldPath, ...]:
-        return self.chrome.child_paths(
-            name for name, rendered in self._rendered.items() if rendered.addresses_cells
-        )
-
-    def refresh_child_field_semantics(
-        self,
-        owner_field_path: DottedFieldPath,
-        semantic_index: ObjectStateSubfieldSemanticIndex,
-    ) -> None:
-        for name in self.chrome.field_names_under((owner_field_path,)):
-            if name in self._rendered:
-                self._rendered[name].apply_semantic_index(semantic_index)
-
-    def _section_target(
-        self,
-        child_identity: InlineDataclassChildFieldIdentity,
-        relative_path: StructuralValuePath,
-    ) -> StructuralFlashTarget | None:
-        """The section, or one of its cells, that a form flashes and scrolls to."""
-
-        field_name = child_identity.field_name
-        group = self.child_field_navigation_target(field_name)
-        if group is None:
-            return None
-        label = self.child_field_label(field_name)
-        if not relative_path.segments:
-            return StructuralMaskedContainerTarget(
-                container=cast(QWidget, self),
-                masked_target=StructuralDescendantMaskTarget(group),
-                label_widget=label,
-                scroll_target=StructuralWidgetTarget(label),
-            )
-        cell = self._rendered[field_name].cell_target(relative_path)
-        if cell is None:
-            return None
-        return StructuralMaskedContainerTarget(
-            container=group,
-            masked_target=cell,
-            label_widget=label,
-        )
 
 
-class HasEnableTitleCheckbox(InlineDataclassGroupBoxChromeProvider):
-    """Put an ``Enableable`` value's enable field in the group-box title.
-
-    State, set by the widget's ``__init__``: ``title_checkbox``. Reads
-    ``_value`` and ``chrome``, which the other two bases own.
-    """
-
-    enable_tooltip: ClassVar[str] = "Enable"
-    title_checkbox: TitleCheckbox
-
-    def _is_enableable(self) -> bool:
-        return is_enableable(self._value.declared_type)
-
-    def configure_inline_dataclass_groupbox(self, groupbox: InlineDataclassGroupBox) -> None:
-        if not self._is_enableable():
-            return
-        enabled_field = Enableable.require_parameter_name()
-        self.title_checkbox = self.title_checkbox.attached_to(
-            groupbox,
-            tooltip=self.enable_tooltip,
-            on_toggled=self._set_enabled,
-            on_reset=lambda: self.chrome.reset_child(enabled_field),
-            provenance_button=self.chrome.provenance_button(enabled_field, groupbox.color_scheme),
-        )
-        self._show_enabled()
-
-    def _show_enabled(self) -> None:
-        """Show the enable state in the title and dim a disabled editor."""
-
-        widget = cast(QWidget, self)
-        if not self._is_enableable():
-            InlineDataclassChildChrome.set_widget_dimmed(widget, False)
-            return
-        raw_enabled = cast(Enableable, self._value.raw).enabled
-        effective_enabled = bool(cast(Enableable, self._value.display).enabled)
-        self.title_checkbox.show(
-            None if raw_enabled is None else bool(raw_enabled),
-            effective_enabled,
-        )
-        self.title_checkbox.style_reset(self.chrome, Enableable.require_parameter_name())
-        InlineDataclassChildChrome.set_widget_dimmed(widget, not effective_enabled, 0.4)
-
-    def _set_enabled(self, enabled: bool) -> None:
-        self._value = self._value.replacing(**{Enableable.require_parameter_name(): enabled})
-        self._show_enabled()
-        self.changed.emit()
 
 
 # --- The widget --------------------------------------------------------------
@@ -779,9 +508,18 @@ class HasEnableTitleCheckbox(InlineDataclassGroupBoxChromeProvider):
 
 class SectionedDataclassEditor(
     QWidget,
-    EditsRawDisplayValue,
-    ShowsFieldSections,
-    HasEnableTitleCheckbox,
+    ValueGettable,
+    ValueSettable,
+    ResolvedValuePreviewSettable,
+    RawResolvedValueSettable,
+    ChangeSignalEmitter,
+    ChildFieldChromeRefreshable,
+    ChildFieldIdentityProvider,
+    ChildFieldNavigationTargetProvider,
+    ChildFieldSemanticChromeRefreshable,
+    ChildSubfieldNavigationTargetProvider,
+    InlineDataclassRootResettable,
+    InlineDataclassGroupBoxChromeProvider,
     ScopeColorSchemeReceiver,
     metaclass=PyQtWidgetMeta,
 ):
@@ -790,6 +528,13 @@ class SectionedDataclassEditor(
     A subclass sets ``value_type`` and implements :meth:`sections`.
     """
 
+    chrome: ChildFieldChrome
+    _rendered: dict[str, RenderedFieldSection]
+    sections_layout: QVBoxLayout
+    enable_tooltip: ClassVar[str] = "Enable"
+    title_checkbox: TitleCheckbox
+    _value: RawDisplayValue
+    _change_callbacks: dict[Callable[[object], None], Callable[[], None]]
     value_type: ClassVar[type]
     changed = Signal()
 
@@ -969,7 +714,7 @@ class SectionedDataclassEditor(
         """Write a row table back to its field once every row is complete."""
 
         rendered = self.row_table(field_name)
-        section = cast(RowTableSection, rendered.section)
+        section = cast(TupleFieldSection, rendered.section)
         if rendered.controller.has_incomplete_rows():
             return
         rows = rendered.controller.rows()
@@ -987,7 +732,7 @@ class SectionedDataclassEditor(
     def add_new_row(self, field_name: str) -> None:
         """Append the row the section declares for a new entry."""
 
-        self.add_row(field_name, cast(RowTableSection, self.rendered(field_name).section).new_row())
+        self.add_row(field_name, cast(TupleFieldSection, self.rendered(field_name).section).new_row())
 
     def remove_selected_rows(self, field_name: str) -> None:
         rendered = self.row_table(field_name)
@@ -1008,6 +753,205 @@ class SectionedDataclassEditor(
         for table in self.findChildren(ScopedTableWidget):
             table.set_scope_color_scheme(scheme)
             EditableTableLayout.fit_to_rows(table)
+
+    @property
+    def shown(self) -> RawDisplayValue:
+        """The edited value together with the value on screen."""
+
+        return self._value
+
+    @property
+    def value(self) -> object:
+        """Value property used by pyqt-reactive signal adapters."""
+
+        return self._value.raw
+
+    def get_value(self) -> object:
+        return self._value.raw
+
+    def _raw_or_empty(self, raw: object | None) -> object:
+        return raw if raw is not None else type(self._value.raw)()
+
+    def set_value(self, value: object | None) -> None:
+        self.show_value(
+            RawDisplayValue.shown_as_edited(self._value.value_type, self._raw_or_empty(value))
+        )
+
+    def set_resolved_value_preview(self, value: object) -> None:
+        """Change the inherited values on screen without changing the edit value."""
+
+        self.show_value(self._value.displaying(value))
+
+    def set_raw_value_with_resolved_preview(
+        self,
+        raw_value: object | None,
+        resolved_value: object | None,
+    ) -> None:
+        raw = self._raw_or_empty(raw_value)
+        incoming = RawDisplayValue(
+            self._value.value_type,
+            raw,
+            resolved_value if resolved_value is not None else raw,
+        )
+        if incoming != self._value:
+            self.show_value(incoming)
+
+    def connect_change_signal(self, callback: Callable[[object], None]) -> None:
+        def emit_value() -> None:
+            callback(self.get_value())
+
+        self._change_callbacks[callback] = emit_value
+        self.changed.connect(emit_value)
+
+    def disconnect_change_signal(self, callback: Callable[[object], None]) -> None:
+        if callback in self._change_callbacks:
+            self.changed.disconnect(self._change_callbacks.pop(callback))
+
+    def _is_enableable(self) -> bool:
+        return is_enableable(self._value.declared_type)
+
+    def configure_inline_dataclass_groupbox(self, groupbox: InlineDataclassGroupBox) -> None:
+        if not self._is_enableable():
+            return
+        enabled_field = Enableable.require_parameter_name()
+        self.title_checkbox = self.title_checkbox.attached_to(
+            groupbox,
+            tooltip=self.enable_tooltip,
+            on_toggled=self._set_enabled,
+            on_reset=lambda: self.chrome.reset_child(enabled_field),
+            provenance_button=self.chrome.provenance_button(enabled_field, groupbox.color_scheme),
+        )
+        self._show_enabled()
+
+    def _show_enabled(self) -> None:
+        """Show the enable state in the title and dim a disabled editor."""
+
+        widget = cast(QWidget, self)
+        if not self._is_enableable():
+            InlineDataclassChildChrome.set_widget_dimmed(widget, False)
+            return
+        raw_enabled = cast(Enableable, self._value.raw).enabled
+        effective_enabled = bool(cast(Enableable, self._value.display).enabled)
+        self.title_checkbox.show(
+            None if raw_enabled is None else bool(raw_enabled),
+            effective_enabled,
+        )
+        self.title_checkbox.style_reset(self.chrome, Enableable.require_parameter_name())
+        InlineDataclassChildChrome.set_widget_dimmed(widget, not effective_enabled, 0.4)
+
+    def _set_enabled(self, enabled: bool) -> None:
+        self._value = self._value.replacing(**{Enableable.require_parameter_name(): enabled})
+        self._show_enabled()
+        self.changed.emit()
+
+    @abstractmethod
+    def sections(self) -> tuple[EditorSection, ...]:
+        """The sections to show for the current value, top to bottom."""
+
+    def suggestions(self) -> RowSuggestionMap:
+        """Picker suggestions per row type; none unless a subclass has some."""
+
+        return MappingProxyType({})
+
+    def rendered(self, field_name: str) -> RenderedFieldSection:
+        """The widgets of the section that shows ``field_name``."""
+
+        return self._rendered[field_name]
+
+    def table(self, field_name: str) -> QTableWidget:
+        return self._rendered[field_name].table
+
+    def row_table(self, field_name: str) -> RenderedRowTable:
+        return cast(RenderedRowTable, self._rendered[field_name])
+
+    def refresh(self) -> None:
+        """Rebuild every section from the current value."""
+
+        while self.sections_layout.count():
+            widget = self.sections_layout.takeAt(0).widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        self._rendered = {}
+        self.chrome = self.chrome.emptied()
+        for section in self.sections():
+            rendered = section.build(cast("SectionedDataclassEditor", self))
+            self.sections_layout.addWidget(rendered.group)
+            rendered.add_to(self._rendered)
+        self.sections_layout.addStretch(1)
+        self.refresh_child_field_chrome()
+        for rendered_field in self._rendered.values():
+            rendered_field.settle()
+
+    def _form_chrome(self) -> InlineDataclassChildChrome:
+        if not isinstance(self.chrome, InlineDataclassChildChrome):
+            raise RuntimeError(f"{type(self).__name__} child fields require a form.")
+        return self.chrome
+
+    def child_field_identity(self, field_name: str) -> InlineDataclassChildFieldIdentity:
+        return self._form_chrome().child_identity(field_name)
+
+    def child_field_label(self, field_name: str):
+        chrome = self._form_chrome()
+        return chrome.labels[chrome.child_identity(field_name)]
+
+    def child_field_reset_button(self, field_name: str) -> QPushButton:
+        chrome = self._form_chrome()
+        return chrome.reset_buttons[chrome.child_identity(field_name)]
+
+    def child_field_navigation_target(self, field_name: str) -> QWidget | None:
+        return self.chrome.navigation_target(field_name)
+
+    def child_field_section_group(self, field_name: str) -> QWidget:
+        target = self.child_field_navigation_target(field_name)
+        if target is None:
+            raise RuntimeError(f"Child section {field_name!r} is not rendered.")
+        return target
+
+    def reset_inline_dataclass_fields(self) -> None:
+        self.chrome.reset_children()
+
+    def child_field_semantic_owner_paths(self) -> tuple[DottedFieldPath, ...]:
+        return self.chrome.child_paths(
+            name for name, rendered in self._rendered.items() if rendered.addresses_cells
+        )
+
+    def refresh_child_field_semantics(
+        self,
+        owner_field_path: DottedFieldPath,
+        semantic_index: ObjectStateSubfieldSemanticIndex,
+    ) -> None:
+        for name in self.chrome.field_names_under((owner_field_path,)):
+            if name in self._rendered:
+                self._rendered[name].apply_semantic_index(semantic_index)
+
+    def _section_target(
+        self,
+        child_identity: InlineDataclassChildFieldIdentity,
+        relative_path: StructuralValuePath,
+    ) -> StructuralFlashTarget | None:
+        """The section, or one of its cells, that a form flashes and scrolls to."""
+
+        field_name = child_identity.field_name
+        group = self.child_field_navigation_target(field_name)
+        if group is None:
+            return None
+        label = self.child_field_label(field_name)
+        if not relative_path.segments:
+            return StructuralMaskedContainerTarget(
+                container=cast(QWidget, self),
+                masked_target=StructuralDescendantMaskTarget(group),
+                label_widget=label,
+                scroll_target=StructuralWidgetTarget(label),
+            )
+        cell = self._rendered[field_name].cell_target(relative_path)
+        if cell is None:
+            return None
+        return StructuralMaskedContainerTarget(
+            container=group,
+            masked_target=cell,
+            label_widget=label,
+        )
 
 
 __all__ = (

@@ -5,12 +5,8 @@ from __future__ import annotations
 from PySide6.QtGui import QColor
 
 from pyqt_reactive.theming import AccentChromeColorPolicy, ColorScheme, StyleSheetGenerator
+from pyqt_reactive.widgets.shared.base_form_dialog import BaseManagedWindow
 from pyqt_reactive.widgets.shared.scope_color_utils import get_scope_color_scheme
-from pyqt_reactive.widgets.shared.scoped_border_mixin import ScopedBorderMixin
-
-
-class _ScopedBorderProbe(ScopedBorderMixin):
-    """Expose the mixin's nominal stylesheet projections without a QWidget."""
 
 
 def test_root_scope_accent_projects_readable_neutral_chrome() -> None:
@@ -47,10 +43,10 @@ def test_style_generator_uses_shared_contrast_policy() -> None:
     assert "color: #ffffff" in stylesheet
 
 
-def test_scope_tree_selection_uses_shared_contrast_policy() -> None:
-    probe = _ScopedBorderProbe()
+def test_scope_tree_selection_uses_shared_contrast_policy(qapp) -> None:
+    del qapp
+    probe = BaseManagedWindow.__new__(BaseManagedWindow)
     probe._scope_color_scheme = get_scope_color_scheme("")
-
     stylesheet = probe.get_scope_tree_selection_stylesheet()
 
     assert "background-color: #555555" in stylesheet

@@ -48,10 +48,7 @@ from python_introspect import callable_declaration_kwargs
 from pyqt_reactive.widgets.function_pane import FunctionPaneWidget
 from objectstate import ObjectStateRegistry, semantic_values_equal
 from pyqt_reactive.theming import ColorScheme, WidgetTheme
-from pyqt_reactive.widgets.shared.detachable_action_bar import (
-    DetachableActionBar,
-    DetachableActionBarHost,
-)
+from pyqt_reactive.widgets.shared.detachable_action_bar import DetachableActionBar
 from pyqt_reactive.widgets.shared.scope_visual_config import ScopeColorScheme
 from objectstate import ScopeKey
 
@@ -85,7 +82,7 @@ class PatternMutation:
         return cls(None, mutate, None, False, False)
 
 
-class FunctionListEditorWidget(DetachableActionBarHost, QWidget):
+class FunctionListEditorWidget(QWidget):
     """
     Function list editor widget that mirrors Textual TUI functionality.
 
@@ -94,6 +91,8 @@ class FunctionListEditorWidget(DetachableActionBarHost, QWidget):
     """
 
     # Signals
+    _action_buttons_container: DetachableActionBar
+    _render_header: bool
     function_pattern_changed = Signal()
 
     # No ObjectState - this widget manages data through function panes, not ParameterFormManager
@@ -1949,3 +1948,9 @@ class FunctionListEditorWidget(DetachableActionBarHost, QWidget):
             )
         else:
             self.functions = list(self.pattern_data)
+
+    def get_action_buttons(self) -> QWidget | None:
+        """Return externally renderable actions when this widget owns no header."""
+        return self._action_buttons_container.external_widget(
+            render_header=self._render_header
+        )
