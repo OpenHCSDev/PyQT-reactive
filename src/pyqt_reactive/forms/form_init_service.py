@@ -380,13 +380,10 @@ class BuilderSpec:
 
 
 @dataclass(frozen=True)
-class GeneratedServiceLineage:
+class GeneratedServiceLineage(BuilderSpec):
     """Exact lineage for a generated initialization service class."""
 
     service_type: Type
-    output_type: Type
-    service_name: str
-    builder_func: Callable
 
 
 class InitializationServiceCatalog:
