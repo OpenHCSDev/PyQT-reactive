@@ -10,17 +10,15 @@ widgets only need to provide their dataclass inputs and navigation callbacks.
 from __future__ import annotations
 
 import logging
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, fields, is_dataclass
 from enum import Enum
 from types import UnionType
-from typing import Callable, ClassVar, Dict, Type, Optional, Iterable, Mapping, Union, get_args, get_origin
+from typing import Callable, Dict, Type, Optional, Iterable, Mapping, Union, get_args, get_origin
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter, QFont, QFontMetrics, QBrush
 from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem, QStyledItemDelegate, QStyleOptionViewItem, QStyle
 
-from metaclass_registry import AutoRegisterMeta
 from objectstate.lazy_factory import get_base_type_for_lazy, is_lazy_dataclass
 from objectstate import DottedFieldPath, ObjectState, is_ui_hidden_config_type
 from pyqt_reactive.widgets.shared.config_tree_contracts import ScopeColorSchemeHost, TreeFlashColorProvider
@@ -36,11 +34,58 @@ ScrollToSection = Callable[[str], None]
 FieldForClass = Callable[[Type], str | None]
 
 
+def _activate_dataclass_item(
+    payload: ConfigTreeItemPayload,
+    navigation: ConfigTreeNavigation,
+) -> None:
+    nav_path = payload.navigation_path
+    if payload.ui_hidden or nav_path is None:
+        return
+    navigation.scroll_to_section(nav_path)
+
+
+def _activate_inheritance_link_item(
+    payload: ConfigTreeItemPayload,
+    navigation: ConfigTreeNavigation,
+) -> None:
+    target_class = payload.target_class
+    if payload.ui_hidden or target_class is None:
+        return
+    field_name = navigation.field_for_class(target_class)
+    if field_name is None:
+        logger.warning(
+            "Could not find field for inherited class %s",
+            target_class.__name__,
+        )
+        return
+    navigation.scroll_to_section(field_name)
+
+
 class ConfigTreeItemKind(str, Enum):
     """Closed item kinds stored in config hierarchy tree payloads."""
 
-    DATACLASS = "dataclass"
-    INHERITANCE_LINK = "inheritance_link"
+    _activate: Callable[[ConfigTreeItemPayload, ConfigTreeNavigation], None]
+
+    def __new__(
+        cls,
+        value: str,
+        activate: Callable[[ConfigTreeItemPayload, ConfigTreeNavigation], None],
+    ) -> ConfigTreeItemKind:
+        member = str.__new__(cls, value)
+        member._value_ = value
+        member._activate = activate
+        return member
+
+    DATACLASS = ("dataclass", _activate_dataclass_item)
+    INHERITANCE_LINK = ("inheritance_link", _activate_inheritance_link_item)
+
+    def activate(
+        self,
+        payload: ConfigTreeItemPayload,
+        navigation: ConfigTreeNavigation,
+    ) -> None:
+        """Activate one tree item payload."""
+        self._activate(payload, navigation)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,66 +117,6 @@ class ConfigTreeNavigation:
     field_for_class: FieldForClass
 
 
-class ConfigTreeItemActivator(ABC, metaclass=AutoRegisterMeta):
-    """Behavior for one closed config tree item kind."""
-
-    __registry_key__ = "item_kind"
-    __skip_if_no_key__ = True
-
-    item_kind: ClassVar[ConfigTreeItemKind]
-
-    @classmethod
-    def for_item_kind(cls, item_kind: ConfigTreeItemKind) -> "ConfigTreeItemActivator":
-        """Return the registered activator for a tree item kind."""
-        return cls.__registry__[item_kind]()
-
-    @abstractmethod
-    def activate(
-        self,
-        payload: ConfigTreeItemPayload,
-        navigation: ConfigTreeNavigation,
-    ) -> None:
-        """Activate one tree item payload."""
-        ...
-
-
-class DataclassTreeItemActivator(ConfigTreeItemActivator):
-    """Navigate to the dataclass section represented by a tree item."""
-
-    item_kind = ConfigTreeItemKind.DATACLASS
-
-    def activate(
-        self,
-        payload: ConfigTreeItemPayload,
-        navigation: ConfigTreeNavigation,
-    ) -> None:
-        if payload.ui_hidden or payload.navigation_path is None:
-            return
-        navigation.scroll_to_section(payload.navigation_path)
-
-
-class InheritanceLinkTreeItemActivator(ConfigTreeItemActivator):
-    """Navigate to the editable field represented by an inheritance link."""
-
-    item_kind = ConfigTreeItemKind.INHERITANCE_LINK
-
-    def activate(
-        self,
-        payload: ConfigTreeItemPayload,
-        navigation: ConfigTreeNavigation,
-    ) -> None:
-        if payload.ui_hidden or payload.target_class is None:
-            return
-        field_name = navigation.field_for_class(payload.target_class)
-        if field_name is None:
-            logger.warning(
-                "Could not find field for inherited class %s",
-                payload.target_class.__name__,
-            )
-            return
-        navigation.scroll_to_section(field_name)
-
-
 def activate_config_tree_item(
     payload: ConfigTreeItemPayload,
     *,
@@ -143,7 +128,7 @@ def activate_config_tree_item(
         scroll_to_section=scroll_to_section,
         field_for_class=field_for_class,
     )
-    ConfigTreeItemActivator.for_item_kind(payload.item_type).activate(
+    payload.item_type.activate(
         payload,
         navigation,
     )

@@ -56,63 +56,50 @@ class ManagerListUpdateOperations(
     update_button_states: Callable[[], None]
 
 
-@dataclass(frozen=True)
-class ManagerListUpdateSnapshot(Generic[ListItemT]):
-    """Current and desired list state for one manager update pass."""
+def manager_list_update_snapshot_expected_count(backing_items: list[ListItemT]) -> int:
+    return len(backing_items)
 
-    backing_items: list[ListItemT]
-    current_count: int
-    subscribed_scope_ids: set[str]
 
-    @property
-    def expected_count(self) -> int:
-        return len(self.backing_items)
-
-    def scopes_changed(
-        self,
-        operations: ManagerListUpdateOperations[
+def manager_list_update_snapshot_scopes_changed(backing_items: list[ListItemT], current_count: int, subscribed_scope_ids: set[str], operations: ManagerListUpdateOperations[
             ListItemT,
             UpdateContextT,
             DisplayTextT,
             ListItemDataT,
             PlaceholderDataT,
             RoleValueT,
-        ],
-    ) -> bool:
-        if self.current_count != self.expected_count or self.current_count == 0:
-            return True
-        current_scope_ids = {operations.scope_for_item(item) for item in self.backing_items}
-        changed = current_scope_ids != self.subscribed_scope_ids
-        logger.debug(
-            "FLASH_DEBUG: count=%s, current_scopes=%s, subscribed_scopes=%s, items_changed=%s",
-            self.current_count,
-            current_scope_ids,
-            self.subscribed_scope_ids,
-            changed,
-        )
-        return changed
+        ]) -> bool:
+    if current_count != manager_list_update_snapshot_expected_count(backing_items) or current_count == 0:
+        return True
+    current_scope_ids = {operations.scope_for_item(item) for item in backing_items}
+    changed = current_scope_ids != subscribed_scope_ids
+    logger.debug(
+        "FLASH_DEBUG: count=%s, current_scopes=%s, subscribed_scopes=%s, items_changed=%s",
+        current_count,
+        current_scope_ids,
+        subscribed_scope_ids,
+        changed,
+    )
+    return changed
 
-    def can_update_in_place(
-        self,
-        operations: ManagerListUpdateOperations[
+
+def manager_list_update_snapshot_can_update_in_place(backing_items: list[ListItemT], current_count: int, subscribed_scope_ids: set[str], operations: ManagerListUpdateOperations[
             ListItemT,
             UpdateContextT,
             DisplayTextT,
             ListItemDataT,
             PlaceholderDataT,
             RoleValueT,
-        ],
-    ) -> bool:
-        return (
-            self.current_count == self.expected_count
-            and self.current_count > 0
-            and not self.scopes_changed(operations)
-            and all(
-                not (row_scope := operations.item_list.item(index).data(OBJECT_STATE_PATH_ROLE))
-                or row_scope == operations.scope_for_item(item)
-                for index, item in enumerate(self.backing_items)
-            )
+        ]) -> bool:
+    return (
+        current_count == manager_list_update_snapshot_expected_count(backing_items)
+        and current_count > 0
+        and not manager_list_update_snapshot_scopes_changed(backing_items, current_count, subscribed_scope_ids, operations)
+        and all(
+            not (row_scope := operations.item_list.item(index).data(OBJECT_STATE_PATH_ROLE))
+            or row_scope == operations.scope_for_item(item)
+            for index, item in enumerate(backing_items)
         )
+    )
 
 
 def update_manager_list(
@@ -174,15 +161,13 @@ def _update_items(
     ],
     update_context: UpdateContextT,
 ) -> None:
-    snapshot = ManagerListUpdateSnapshot(
-        backing_items=operations.backing_items,
-        current_count=operations.item_list.count(),
-        subscribed_scope_ids=operations.subscribed_scope_ids(),
-    )
-    if snapshot.can_update_in_place(operations):
-        _update_existing_items(operations, snapshot.backing_items, update_context)
+    _snapshot_backing_items: list[ListItemT] = operations.backing_items
+    _snapshot_current_count: int = operations.item_list.count()
+    _snapshot_subscribed_scope_ids: set[str] = operations.subscribed_scope_ids()
+    if manager_list_update_snapshot_can_update_in_place(_snapshot_backing_items, _snapshot_current_count, _snapshot_subscribed_scope_ids, operations):
+        _update_existing_items(operations, _snapshot_backing_items, update_context)
     else:
-        _rebuild_items(operations, snapshot.backing_items, update_context)
+        _rebuild_items(operations, _snapshot_backing_items, update_context)
     operations.post_update()
 
 

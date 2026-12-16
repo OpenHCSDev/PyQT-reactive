@@ -93,26 +93,10 @@ class _ImmediateSnapshot(QtFrameObservation):
         completed(service.capture(request))
 
 
-class WindowSnapshotRenderOwner(ABC):
-    """Native completion/request hooks; never a replacement painter or loop."""
-
-    @property
-    @abstractmethod
-    def widget(self) -> QWidget:
-        """Qt widget owning the renderer and the observation's lifetime."""
-
-    @property
-    @abstractmethod
-    def frame_completed(self) -> SignalInstance:
-        """Signal emitted by the renderer only after completing a native frame."""
-
-    @abstractmethod
-    def request_frame(self) -> None:
-        """Ask the existing renderer to produce a new frame."""
 
 
 @dataclass(frozen=True)
-class OpenGLWidgetSnapshotRenderOwner(WindowSnapshotRenderOwner):
+class OpenGLWidgetSnapshotRenderOwner:
     """Qt's native swap receipt, including Vispy's QOpenGLWidget backend."""
 
     canvas: QOpenGLWidget
@@ -153,7 +137,7 @@ class QtWindowSnapshotRequest:
     capture: WindowSnapshotCaptureSpec
     subject_id: str
     title: str
-    render_owner: WindowSnapshotRenderOwner | None = None
+    render_owner: OpenGLWidgetSnapshotRenderOwner | None = None
     operation_deadline: OperationDeadline | None = None
 
     def observation_budget_seconds(self) -> float:

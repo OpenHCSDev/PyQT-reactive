@@ -17,17 +17,13 @@ from typing import Optional
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QLabel, QFrame, QGridLayout, QSizePolicy, QSplitter
 )
-from PySide6.QtCore import QTimer, Signal, Qt
+from PySide6.QtCore import QMutex, QMutexLocker, QThread, QTimer, Signal, Qt
 from PySide6.QtGui import QFont, QResizeEvent
 
 from formbridge.services.system_metrics_sampler import SystemMetrics, SystemMetricsSampler
 from formbridge.services.system_monitor_config import PerformanceMonitorConfig
-from formbridge.services.system_monitor_core import SystemMonitorCore
+from formbridge.services.system_monitor_core import SystemMetricsHistory, SystemMonitorCore
 from pyqt_reactive.animation import queue_visual_frame_callback
-from pyqt_reactive.services.persistent_system_monitor import (
-    PersistentSystemMonitor,
-    PersistentSystemMonitorThread,
-)
 from pyqt_reactive.services.system_monitor_actions import (
     SystemMonitorAction,
     SystemMonitorExtraAction,
@@ -135,12 +131,118 @@ class SystemMonitorPresentationBackend(Enum):
         self._cleanup(widget)
 
 
+class PersistentSystemMonitorThread(QThread):
+    """Persistent thread that continuously collects system metrics."""
+
+    metrics_updated = Signal(object)
+    error_occurred = Signal(str)
+
+    def __init__(
+        self,
+        update_interval: float = 1.0,
+        history_length: int = 60,
+        *,
+        sampler: SystemMetricsSampler,
+    ):
+        super().__init__()
+        self.update_interval = update_interval
+        self._stop_requested = False
+        self._is_running = False
+        self._sampler = sampler
+        self._mutex = QMutex()
+        self._history = SystemMonitorCore(history_length=history_length)
+
+    def __del__(self):
+        if self._is_running:
+            self.stop_monitoring()
+
+    def run(self):
+        """Main thread loop - continuously collect metrics."""
+        logger.debug("Persistent system monitor thread started")
+
+        while not self._stop_requested:
+            try:
+                metrics = self._collect_metrics()
+                with QMutexLocker(self._mutex):
+                    self._history.record_metrics(metrics)
+                self.metrics_updated.emit(metrics)
+
+                sleep_ms = int(self.update_interval * 1000)
+                sleep_chunks = max(1, sleep_ms // 100)
+                chunk_size = sleep_ms // sleep_chunks
+
+                for _ in range(sleep_chunks):
+                    if self._stop_requested:
+                        break
+                    self.msleep(chunk_size)
+
+            except Exception as e:
+                logger.warning(f"Error collecting system metrics: {e}")
+                self.error_occurred.emit(str(e))
+                for _ in range(20):
+                    if self._stop_requested:
+                        break
+                    self.msleep(100)
+
+        logger.debug("Persistent system monitor thread stopped")
+        self._sampler.close()
+
+    def _collect_metrics(self) -> SystemMetrics:
+        """Collect all system metrics in one go."""
+        try:
+            return self._sampler.collect_metrics()
+        except Exception as e:
+            logger.warning(f"Error in metrics collection: {e}")
+            return SystemMetrics.error()
+
+    def start_monitoring(self) -> None:
+        """Start the monitoring thread."""
+        if not self._is_running:
+            self.start()
+            self._is_running = True
+            logger.debug("Persistent system monitor started")
+
+    def stop_monitoring(self) -> None:
+        """Stop the monitoring thread and wait for clean shutdown."""
+        self._stop_requested = True
+        self._sampler.close()
+        if self._is_running:
+            logger.debug("Stopping persistent system monitor...")
+            if not self.wait(2000):
+                logger.warning("System monitor thread did not stop cleanly, terminating...")
+                self.terminate()
+                self.wait(1000)
+            self._is_running = False
+            logger.debug("Persistent system monitor stopped")
+
+    def get_current_metrics(self) -> SystemMetrics:
+        """Get the current cached metrics (thread-safe)."""
+        with QMutexLocker(self._mutex):
+            return self._history.get_metrics()
+
+    def get_history_data(self) -> SystemMetricsHistory:
+        """Get historical data (thread-safe)."""
+        with QMutexLocker(self._mutex):
+            return self._history.get_history_data()
+
+    def connect_signals(self, metrics_callback=None, error_callback=None) -> None:
+        """Connect callbacks to the monitoring thread signals."""
+        if metrics_callback:
+            self.metrics_updated.connect(metrics_callback, Qt.ConnectionType.QueuedConnection)
+        if error_callback:
+            self.error_occurred.connect(error_callback, Qt.ConnectionType.QueuedConnection)
+
+    def set_update_interval(self, interval: float) -> None:
+        """Set the update interval in seconds."""
+        self.update_interval = interval
+
+
 @dataclass(frozen=True, slots=True)
 class SystemMonitorRuntime:
     """History and live-sampling resources built from one monitor config."""
 
     history: SystemMonitorCore
-    live: PersistentSystemMonitor
+    live: PersistentSystemMonitorThread
 
     @classmethod
     def from_config(cls, config: PerformanceMonitorConfig) -> SystemMonitorRuntime:
@@ -154,7 +256,7 @@ class SystemMonitorRuntime:
         )
         return cls(
             history=SystemMonitorCore(history_length=history_length),
-            live=PersistentSystemMonitor(thread),
+            live=thread,
         )
 
 

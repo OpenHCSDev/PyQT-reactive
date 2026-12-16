@@ -1,6 +1,5 @@
 """PySide6 clickable help components - clean architecture without circular imports."""
 
-import inspect
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -52,33 +51,10 @@ class ProvenanceNavigationUnavailable(RuntimeError):
     """Raised when provenance metadata cannot be projected to a UI field path."""
 
 
-def _format_callable_title(func: Callable | type | None, index: int | None = None) -> str:
-    """Format stable display titles for function/class help labels."""
-    if func is None:
-        func_name = "Unknown Function"
-        module_name = ""
-    elif inspect.isfunction(func) or inspect.ismethod(func) or inspect.isbuiltin(func) or inspect.isclass(func):
-        func_name = func.__name__
-        module_name = func.__module__.split(".")[-1]
-    else:
-        func_type = type(func)
-        func_name = func_type.__name__
-        module_name = func_type.__module__.split(".")[-1]
-
-    title = f"{index + 1}: {func_name}" if index is not None else func_name
-    if module_name:
-        title += f" ({module_name})"
-    return title
-
-
-class ScopeAccentColorResolution:
-    """Resolves optional scope accent colors without treating falsy colors as absent."""
-
-    @staticmethod
-    def resolve(scope_accent_color, default_color):
-        if scope_accent_color is None:
-            return default_color
-        return scope_accent_color
+def resolve(scope_accent_color, default_color):
+    if scope_accent_color is None:
+        return default_color
+    return scope_accent_color
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,73 +135,6 @@ class FlashableGroupBox(QGroupBox, FlashMixin):
 
     # NOTE: paintEvent flash rendering REMOVED - now handled by WindowFlashOverlay
     # This eliminates O(n) paintEvent calls per frame
-
-
-class ClickableHelpLabel(QLabel):
-    """PySide6 clickable label that shows help information - reuses Textual TUI help logic."""
-    
-    help_requested = Signal()
-    
-    def __init__(self, text: str, help_context: HelpContext):
-        """Initialize clickable help label.
-
-        Args:
-            text: Display text for the label
-            help_context: Shared context for help target/parameter and styling
-        """
-        # Add help indicator to text
-        display_text = f"{text} (?)"
-        super().__init__(display_text, help_context.parent)
-
-        # Initialize color scheme
-        self.help_context = help_context
-        self.color_scheme = help_context.resolved_color_scheme
-
-        # Style as clickable
-        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-        self.setStyleSheet(f"""
-            QLabel {{
-                color: {self.color_scheme.to_hex(self.color_scheme.selection_bg)};
-                text-decoration: underline;
-            }}
-            QLabel:hover {{
-                color: {self.color_scheme.to_hex(self.color_scheme.selection_bg)};
-            }}
-        """)
-        
-    def mousePressEvent(self, event):
-        """Handle mouse press to show help - reuses Textual TUI help manager pattern."""
-        if event.button() == Qt.MouseButton.LeftButton:
-            try:
-                if self.help_context.show_help(self):
-                    self.help_requested.emit()
-
-            except Exception as e:
-                logger.error(f"Failed to show help: {e}")
-                raise
-
-        super().mousePressEvent(event)
-
-
-
-
-class ClickableFunctionTitle(ClickableHelpLabel):
-    """PySide6 clickable function title that shows function documentation - mirrors Textual TUI."""
-
-    def __init__(self, func: Callable, index: int = None, color_scheme: Optional[ColorScheme] = None, parent=None):
-        super().__init__(
-            text=_format_callable_title(func, index),
-            help_context=HelpContext(
-                help_target=func,
-                color_scheme=color_scheme,
-                parent=parent,
-            ),
-        )
-
-        # Make title bold
-        font = QFont()
-        font.setBold(True)
-        self.setFont(font)
 
 
 class HelpIndicator(QLabel, FlashMaskRectProvider, metaclass=PyQtWidgetMeta):
@@ -355,7 +264,7 @@ class HelpButton(QPushButton):
         # This ensures help buttons are created with the correct color from the start
         # instead of trying to discover it from parent chain (which doesn't work during __init__)
         default_color = self.color_scheme.selection_bg
-        initial_color = ScopeAccentColorResolution.resolve(help_context.scope_accent_color, default_color)
+        initial_color = resolve(help_context.scope_accent_color, default_color)
 
         logger.debug(f"[HELP_BUTTON] __init__: param_name={help_context.param_name}, scope_accent_color={help_context.scope_accent_color}, default_color={default_color}, using={initial_color}")
 

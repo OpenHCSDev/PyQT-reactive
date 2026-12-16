@@ -65,15 +65,9 @@ class TreeRebuildCoordinator:
 
 
 
-class TreeItemKeyBuilderABC(ABC):
-    """Build stable keys for tree items."""
-
-    @abstractmethod
-    def item_segment_key(self, item: QTreeWidgetItem) -> str:
-        """Return one path segment for an item."""
 
 
-class TypedPayloadTreeItemKeyBuilder(TreeItemKeyBuilderABC):
+class TypedPayloadTreeItemKeyBuilder:
     """Default key builder for nominal item payloads."""
 
     def item_segment_key(self, item: QTreeWidgetItem) -> str:
@@ -86,7 +80,7 @@ class TypedPayloadTreeItemKeyBuilder(TreeItemKeyBuilderABC):
 class TreeStateAdapter:
     """Capture/restore tree expansion and selection state by item keys."""
 
-    def __init__(self, key_builder: TreeItemKeyBuilderABC) -> None:
+    def __init__(self, key_builder: TypedPayloadTreeItemKeyBuilder) -> None:
         self._key_builder = key_builder
 
     @classmethod

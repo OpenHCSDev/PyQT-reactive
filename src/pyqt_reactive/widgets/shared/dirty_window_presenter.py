@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable
 
-from PySide6.QtWidgets import QDialog, QLabel, QPushButton
-
 if TYPE_CHECKING:
     from objectstate import ObjectState
 
@@ -51,31 +49,3 @@ class DirtyWindowStateTracker:
             self.has_changes = has_changes
             self.change_emitter(has_changes)
         return has_changes
-
-
-class DirtyWindowPresenter:
-    """Apply dirty/signature-diff state to common form-window affordances."""
-
-    def apply(
-        self,
-        *,
-        window: QDialog,
-        header_label: QLabel,
-        save_button: QPushButton,
-        presentation: DirtyWindowPresentation,
-    ) -> None:
-        dirty_prefix = ""
-        if presentation.is_dirty:
-            dirty_prefix = "* "
-        window.setWindowTitle(f"{dirty_prefix}{presentation.window_title}")
-        header_label.setText(f"{dirty_prefix}{presentation.header_text}")
-
-        font = header_label.font()
-        font.setUnderline(presentation.has_signature_diff)
-        header_label.setFont(font)
-
-        save_button.setEnabled(presentation.is_dirty)
-        save_prefix = ""
-        if presentation.mark_save_label_dirty and presentation.is_dirty:
-            save_prefix = dirty_prefix
-        save_button.setText(f"{save_prefix}{presentation.save_label}")

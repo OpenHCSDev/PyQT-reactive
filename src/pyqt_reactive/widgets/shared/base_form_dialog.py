@@ -20,11 +20,7 @@ from pyqt_reactive.services.window_navigation import (
     WindowNavigationDriver,
 )
 from formbridge.services.window_code_document import WindowCodeDocumentDriver
-from pyqt_reactive.widgets.shared.dirty_window_presenter import (
-    DirtyWindowPresentation,
-    DirtyWindowPresenter,
-    DirtyWindowStateTracker,
-)
+from pyqt_reactive.widgets.shared.dirty_window_presenter import DirtyWindowPresentation, DirtyWindowStateTracker
 from pyqt_reactive.theming import AccentChromeColors
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
@@ -82,7 +78,6 @@ class BaseManagedWindow(QDialog, ScopeColorSchemeHost):
         self._flash_overlay_cleaned = False
         self._change_detection_connected = False
         self._managed_resource_cleanup_done = False
-        self._dirty_window_presenter = DirtyWindowPresenter()
         self._dirty_window_state = DirtyWindowStateTracker(
             state_provider=lambda: self.state,
             change_emitter=self.changes_detected.emit,
@@ -185,7 +180,7 @@ class BaseManagedWindow(QDialog, ScopeColorSchemeHost):
         if widgets is None or presentation is None:
             return
         header_label, save_button = widgets
-        self._dirty_window_presenter.apply(
+        self.apply(
             window=self,
             header_label=header_label,
             save_button=save_button,
@@ -484,6 +479,30 @@ class BaseManagedWindow(QDialog, ScopeColorSchemeHost):
             self,
             self.rect(),
         )
+
+    def apply(
+        self,
+        *,
+        window: QDialog,
+        header_label: QLabel,
+        save_button: QPushButton,
+        presentation: DirtyWindowPresentation,
+    ) -> None:
+        dirty_prefix = ""
+        if presentation.is_dirty:
+            dirty_prefix = "* "
+        window.setWindowTitle(f"{dirty_prefix}{presentation.window_title}")
+        header_label.setText(f"{dirty_prefix}{presentation.header_text}")
+
+        font = header_label.font()
+        font.setUnderline(presentation.has_signature_diff)
+        header_label.setFont(font)
+
+        save_button.setEnabled(presentation.is_dirty)
+        save_prefix = ""
+        if presentation.mark_save_label_dirty and presentation.is_dirty:
+            save_prefix = dirty_prefix
+        save_button.setText(f"{save_prefix}{presentation.save_label}")
 
 
 class ManagedWindowAction(str, Enum):
