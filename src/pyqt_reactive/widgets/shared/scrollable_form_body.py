@@ -4,13 +4,55 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QScrollArea, QSplitter, QWidget
 
-from pyqt_reactive.core.collapsible_splitter_helper import CollapsibleSplitterHelper
 from pyqt_reactive.widgets.shared.reflowing_vertical_scroll_area import (
     ReflowingVerticalScrollArea,
 )
+
+
+class CollapsibleSplitterHelper(QObject):
+    """Double-click toggle for a splitter's collapsible panel."""
+
+    def __init__(self, splitter: QSplitter, left_panel_index: int = 0) -> None:
+        super().__init__(splitter)
+        self.splitter = splitter
+        self.left_panel_index = left_panel_index
+        self._tree_visible = True
+        self._tree_last_size = 300
+        handle = self.splitter.handle(1)
+        if handle is not None:
+            handle.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.MouseButtonDblClick:
+            self.toggle_visibility()
+            return True
+        return False
+
+    def toggle_visibility(self) -> None:
+        """Toggle left panel visibility by collapsing or expanding."""
+        sizes = self.splitter.sizes()
+        total = sum(sizes)
+        if self._tree_visible and sizes[self.left_panel_index] > 0:
+            self._tree_last_size = sizes[self.left_panel_index]
+            left_size = 0
+            self._tree_visible = False
+        else:
+            left_size = min(self._tree_last_size, total - 100)
+            self._tree_visible = True
+        new_sizes = [0] * len(sizes)
+        new_sizes[self.left_panel_index] = left_size
+        for i in range(len(sizes)):
+            if i != self.left_panel_index:
+                new_sizes[i] = total - left_size
+                break
+        self.splitter.setSizes(new_sizes)
+
+    def set_initial_size(self, size: int) -> None:
+        """Set the initial size to remember when collapsed."""
+        self._tree_last_size = size
 
 
 @dataclass(frozen=True)
