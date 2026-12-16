@@ -498,7 +498,7 @@ def test_manager_rebuild_reuses_row_owned_wrap_choice(qtbot, preview_list):
     from pyqt_reactive.widgets.shared.list_item_delegate import OBJECT_STATE_PATH_ROLE
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        ManagerListUpdater,
+        update_manager_list,
     )
 
     view = preview_list
@@ -527,8 +527,7 @@ def test_manager_rebuild_reuses_row_owned_wrap_choice(qtbot, preview_list):
         post_update=lambda: None,
         update_button_states=lambda: None,
     )
-    updater = ManagerListUpdater()
-    updater.update(operations)
+    update_manager_list(operations)
     first, second = view.item(0), view.item(1)
     first.setData(PREVIEW_WRAP_ROLE, PreviewWrapMode.WRAPPED)
     view.setCurrentItem(first)

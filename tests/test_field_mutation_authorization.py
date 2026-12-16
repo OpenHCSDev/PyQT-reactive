@@ -8,7 +8,7 @@ from objectstate import DottedFieldPath
 from pyqt_reactive.services.field_change_dispatcher import (
     FieldChangeEvent,
     FieldDispatchContext,
-    SourceStateUpdateStage,
+    _update_source_state,
 )
 
 
@@ -41,6 +41,6 @@ def test_field_mutation_authorization_precedes_object_state_write() -> None:
     )
 
     with pytest.raises(RuntimeError, match="mutation rejected"):
-        SourceStateUpdateStage().run(context)
+        _update_source_state(context)
 
     assert state.writes == []

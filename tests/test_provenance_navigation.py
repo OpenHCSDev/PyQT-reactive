@@ -18,7 +18,7 @@ from objectstate import (
     set_global_config,
 )
 
-from pyqt_reactive.services.scope_window_navigation import ScopeWindowNavigationService
+import pyqt_reactive.services.scope_window_navigation as scope_window_navigation
 from pyqt_reactive.widgets.shared.clickable_help_components import ProvenanceLabel
 
 
@@ -66,8 +66,8 @@ def label(qapp, request, monkeypatch):
     label.window_requests = []
     monkeypatch.setattr(label, "_scroll_within_current_window", label.scrolled_to.append)
     monkeypatch.setattr(
-        ScopeWindowNavigationService,
-        "navigate",
+        scope_window_navigation,
+        "navigate_scope_window",
         lambda request: label.window_requests.append(request) or request,
     )
     try:

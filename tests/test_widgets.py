@@ -1090,7 +1090,8 @@ def test_manager_list_in_place_refresh_skips_unchanged_tooltip(qapp):
     from PySide6.QtWidgets import QListWidget, QListWidgetItem
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        ManagerListUpdater,
+        refresh_manager_list_scopes,
+        update_manager_list,
     )
 
     item_obj = {"id": "step-1", "scope": "scope-1"}
@@ -1127,7 +1128,7 @@ def test_manager_list_in_place_refresh_skips_unchanged_tooltip(qapp):
         update_button_states=lambda: None,
     )
 
-    ManagerListUpdater().update(operations)
+    update_manager_list(operations)
 
     refreshed_item = item_list.item(0)
     assert refreshed_item.text() == "01: Threshold"
@@ -1144,7 +1145,8 @@ def test_manager_list_scope_refresh_updates_only_matching_rows(qapp):
     from PySide6.QtWidgets import QListWidget, QListWidgetItem
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        ManagerListUpdater,
+        refresh_manager_list_scopes,
+        update_manager_list,
     )
 
     items = [
@@ -1185,7 +1187,7 @@ def test_manager_list_scope_refresh_updates_only_matching_rows(qapp):
         update_button_states=lambda: None,
     )
 
-    refreshed = ManagerListUpdater().refresh_scopes(operations, {"scope-2"})
+    refreshed = refresh_manager_list_scopes(operations, {"scope-2"})
 
     assert refreshed is True
     assert formatted_scopes == ["scope-2"]
@@ -1200,7 +1202,8 @@ def test_manager_list_in_place_refresh_does_not_infer_flash_from_text(qapp):
     from PySide6.QtWidgets import QListWidget, QListWidgetItem
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        ManagerListUpdater,
+        refresh_manager_list_scopes,
+        update_manager_list,
     )
 
     item_obj = {"id": "step-1", "scope": "scope-1"}
@@ -1234,7 +1237,7 @@ def test_manager_list_in_place_refresh_does_not_infer_flash_from_text(qapp):
         update_button_states=lambda: None,
     )
 
-    ManagerListUpdater().update(operations)
+    update_manager_list(operations)
 
     assert item_list.item(0).text() == "01: New preview"
     assert flash_calls == []
@@ -1245,7 +1248,8 @@ def test_manager_list_rebuild_does_not_infer_flash_from_new_scope(qapp):
     from PySide6.QtWidgets import QListWidget
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        ManagerListUpdater,
+        refresh_manager_list_scopes,
+        update_manager_list,
     )
 
     item_obj = {"id": "step-1", "scope": "scope-1"}
@@ -1281,7 +1285,7 @@ def test_manager_list_rebuild_does_not_infer_flash_from_new_scope(qapp):
         update_button_states=lambda: None,
     )
 
-    ManagerListUpdater().update(operations)
+    update_manager_list(operations)
 
     assert item_list.item(0).text() == "01: New row"
     assert subscribed_order == ["scope-1"]
@@ -1293,7 +1297,8 @@ def test_manager_list_rebuild_does_not_flash_existing_scope(qapp):
     from PySide6.QtWidgets import QListWidget, QListWidgetItem
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        ManagerListUpdater,
+        refresh_manager_list_scopes,
+        update_manager_list,
     )
 
     item_obj = {"id": "step-1", "scope": "scope-1"}
@@ -1326,7 +1331,7 @@ def test_manager_list_rebuild_does_not_flash_existing_scope(qapp):
         update_button_states=lambda: None,
     )
 
-    ManagerListUpdater().update(operations)
+    update_manager_list(operations)
 
     assert item_list.count() == 1
     assert item_list.item(0).text() == "01: Surviving row"
@@ -1606,7 +1611,7 @@ def test_manager_list_role_update_skips_equal_values(qapp) -> None:
     """Equal role values do not emit QListWidget data updates."""
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QListWidgetItem
-    from pyqt_reactive.widgets.shared.manager_list_updater import ManagerListUpdater
+    from pyqt_reactive.widgets.shared.manager_list_updater import _set_item_data_if_changed
 
     class CountingItem(QListWidgetItem):
         def __init__(self, text: str):
@@ -1622,12 +1627,12 @@ def test_manager_list_role_update_skips_equal_values(qapp) -> None:
     item.setData(Qt.ItemDataRole.UserRole + 1, "old")
     item.set_data_calls = 0
 
-    ManagerListUpdater._set_item_data_if_changed(
+    _set_item_data_if_changed(
         item,
         Qt.ItemDataRole.UserRole,
         "same",
     )
-    ManagerListUpdater._set_item_data_if_changed(
+    _set_item_data_if_changed(
         item,
         Qt.ItemDataRole.UserRole + 1,
         "new",

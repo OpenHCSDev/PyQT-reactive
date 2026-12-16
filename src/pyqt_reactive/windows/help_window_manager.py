@@ -284,137 +284,114 @@ class ParameterHelpWindow(BaseHelpWindow):
         )
 
 
-class HelpWindowManager:
-    """PySide6 help window manager - unified window for all help content."""
+_help_window: BaseHelpWindow | None = None
 
-    # Class-level window reference for singleton behavior
-    _help_window = None
 
-    @classmethod
-    def _position_window_near_cursor(cls, window: QDialog) -> None:
-        """Position help window near the mouse cursor within screen bounds."""
-        cursor_pos = QCursor.pos()
-        screen = QGuiApplication.screenAt(cursor_pos)
-        if screen is None:
-            screen = QGuiApplication.primaryScreen()
-        if screen is None:
-            return
+def _position_window_near_cursor(window: QDialog) -> None:
+    """Position help window near the mouse cursor within screen bounds."""
+    cursor_pos = QCursor.pos()
+    screen = QGuiApplication.screenAt(cursor_pos) or QGuiApplication.primaryScreen()
+    if screen is None:
+        return
 
-        available = screen.availableGeometry()
-        size = window.size()
+    available = screen.availableGeometry()
+    size = window.size()
+    x = max(available.left(), min(cursor_pos.x() - size.width() - 16, available.right() - size.width()))
+    y = max(available.top(), min(cursor_pos.y() - size.height() - 16, available.bottom() - size.height()))
+    window.move(x, y)
 
-        x = cursor_pos.x() - size.width() - 16
-        y = cursor_pos.y() - size.height() - 16
 
-        if x < available.left():
-            x = available.left()
-        if y < available.top():
-            y = available.top()
+def _show_help_window(
+    window_type: type[BaseHelpWindow],
+    *,
+    refresh: Callable[[BaseHelpWindow], None],
+    create: Callable[[], BaseHelpWindow],
+    parent=None,
+    failure_label: str,
+) -> None:
+    global _help_window
+    try:
+        if isinstance(_help_window, QDialog):
+            try:
+                if not _help_window.isHidden() and isinstance(_help_window, window_type):
+                    refresh(_help_window)
+                    _position_window_near_cursor(_help_window)
+                    _help_window.raise_()
+                    _help_window.activateWindow()
+                    return
+                if not _help_window.isHidden():
+                    _help_window.close()
+            except RuntimeError:
+                _help_window = None
 
-        if x + size.width() > available.right():
-            x = max(available.left(), available.right() - size.width())
-        if y + size.height() > available.bottom():
-            y = max(available.top(), available.bottom() - size.height())
+        _help_window = create()
+        _help_window.show()
+        _position_window_near_cursor(_help_window)
+    except Exception as error:
+        logger.exception("Failed to show %s", failure_label)
+        QMessageBox.warning(parent, "Help Error", f"Failed to show help: {error}")
 
-        window.move(x, y)
 
-    @classmethod
-    def show_docstring_help(
-        cls,
-        target: Callable | type,
-        title: str | None = None,
-        parent=None,
-    ) -> None:
-        """Show or refresh help for a function or class."""
-        logger.debug("Showing docstring help for %r", target)
-        try:
-            # Check if existing window is still valid
-            if isinstance(cls._help_window, QDialog):
-                try:
-                    if (
-                        not cls._help_window.isHidden()
-                        and isinstance(cls._help_window, DocstringHelpWindow)
-                    ):
-                        if title is None:
-                            window_title = f"Help: {help_target_display_name(target)}"
-                        else:
-                            window_title = title
-                        cls._help_window.set_help_target(target, title=window_title)
-                        cls._position_window_near_cursor(cls._help_window)
-                        cls._help_window.raise_()
-                        cls._help_window.activateWindow()
-                        return
-                    if not cls._help_window.isHidden():
-                        cls._help_window.close()
-                except RuntimeError:
-                    # Window was deleted, clear reference
-                    cls._help_window = None
+def show_docstring_help(
+    target: Callable | type,
+    title: str | None = None,
+    parent=None,
+) -> None:
+    """Show or refresh help for a function or class."""
+    logger.debug("Showing docstring help for %r", target)
+    window_title = f"Help: {help_target_display_name(target)}" if title is None else title
 
-            # Create new window
-            cls._help_window = DocstringHelpWindow(target, title=title, parent=parent)
-            cls._help_window.show()
-            cls._position_window_near_cursor(cls._help_window)
+    def _refresh(window: BaseHelpWindow) -> None:
+        assert isinstance(window, DocstringHelpWindow)
+        window.set_help_target(target, title=window_title)
 
-        except Exception as error:
-            logger.exception("Failed to show docstring help")
-            QMessageBox.warning(parent, "Help Error", f"Failed to show help: {error}")
+    _show_help_window(
+        DocstringHelpWindow,
+        refresh=_refresh,
+        create=lambda: DocstringHelpWindow(target, title=title, parent=parent),
+        parent=parent,
+        failure_label="docstring help",
+    )
 
-    @classmethod
-    def show_parameter_help(
-        cls,
-        param_name: str,
-        param_description: str,
-        param_type: type | None = None,
-        *,
-        help_target: Callable | type | None = None,
-        parent=None,
-    ) -> None:
-        """Show help for a parameter using parameter-help content directly."""
-        try:
-            param_desc = resolved_parameter_description(
-                help_target=help_target,
-                param_name=param_name,
-                widget_description=param_description,
-            )
-            help_content = parameter_help_content(
-                param_name=param_name,
-                param_type=param_type,
-                description=param_desc,
-            )
 
-            logger.debug("Showing parameter help for %s", param_name)
+def show_parameter_help(
+    param_name: str,
+    param_description: str,
+    param_type: type | None = None,
+    *,
+    help_target: Callable | type | None = None,
+    parent=None,
+) -> None:
+    """Show help for a parameter using parameter-help content directly."""
+    try:
+        param_desc = resolved_parameter_description(
+            help_target=help_target,
+            param_name=param_name,
+            widget_description=param_description,
+        )
+        help_content = parameter_help_content(
+            param_name=param_name,
+            param_type=param_type,
+            description=param_desc,
+        )
+    except Exception as error:
+        logger.exception("Failed to show parameter help")
+        QMessageBox.warning(parent, "Help Error", f"Failed to show help: {error}")
+        return
 
-            # Check if existing window is still valid
-            if isinstance(cls._help_window, QDialog):
-                try:
-                    if (
-                        not cls._help_window.isHidden()
-                        and isinstance(cls._help_window, ParameterHelpWindow)
-                    ):
-                        cls._help_window.set_parameter_content(
-                            help_content,
-                            title=f"Parameter: {param_name}",
-                        )
-                        cls._position_window_near_cursor(cls._help_window)
-                        cls._help_window.raise_()
-                        cls._help_window.activateWindow()
-                        return
-                    if not cls._help_window.isHidden():
-                        cls._help_window.close()
-                except RuntimeError:
-                    # Window was deleted, clear reference
-                    cls._help_window = None
+    logger.debug("Showing parameter help for %s", param_name)
+    window_title = f"Parameter: {param_name}"
 
-            cls._help_window = ParameterHelpWindow(
-                help_content,
-                title=f"Parameter: {param_name}",
-                parent=parent,
-            )
-            cls._help_window.show()
-            cls._position_window_near_cursor(cls._help_window)
+    def _refresh(window: BaseHelpWindow) -> None:
+        assert isinstance(window, ParameterHelpWindow)
+        window.set_parameter_content(help_content, title=window_title)
 
-        except Exception as error:
-            logger.exception("Failed to show parameter help")
-            QMessageBox.warning(parent, "Help Error", f"Failed to show help: {error}")
+    _show_help_window(
+        ParameterHelpWindow,
+        refresh=_refresh,
+        create=lambda: ParameterHelpWindow(help_content, title=window_title, parent=parent),
+        parent=parent,
+        failure_label="parameter help",
+    )
 
 

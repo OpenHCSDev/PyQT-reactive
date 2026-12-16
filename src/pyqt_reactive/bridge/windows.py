@@ -78,7 +78,7 @@ from python_introspect import overlay_non_none_dataclass, project_dataclass
 from pyqt_reactive.bridge.host import UiBridgeHostWindow
 from pyqt_reactive.forms.parameter_form_manager import ParameterFormManager
 from pyqt_reactive.services.scope_window_factory import ScopeWindowRegistry
-from pyqt_reactive.services.scope_window_navigation import ScopeWindowNavigationService
+from pyqt_reactive.services.scope_window_navigation import navigate_scope_window
 from pyqt_reactive.services.widget_tree_projection import (
     DEFAULT_WIDGET_DESCRIPTOR_PROJECTOR_REGISTRY,
     ROOT_WIDGET_PATH_ID,
@@ -389,36 +389,24 @@ class WindowTargetOperationProjectionMixin(ABC):
         completed: Callable[[UiWindowSnapshotResult], None] | None = None,
     ) -> UiWindowSnapshotResult:
         target = self.target_for_operation(request)
-        snapshot_results = UiWindowSnapshotResultFactory()
         if target is None:
-            return snapshot_results.error(
-                request,
-                _unknown_window_error(request),
-            )
-        return snapshot_results.capture(request, target, completed)
+            return _snapshot_error(request, _unknown_window_error(request))
+        return _capture_window_snapshot(request, target, completed)
 
     def widget_tree(self, request: UiWidgetTreeRequest) -> UiWidgetTreeResult:
         target = self.target_for_operation(request)
-        widget_tree_results = UiWidgetTreeResultFactory()
         if target is None:
-            return widget_tree_results.error(
-                request,
-                _unknown_window_error(request),
-            )
-        return widget_tree_results.project(request, target)
+            return _widget_tree_error(request, _unknown_window_error(request))
+        return _project_widget_tree(request, target)
 
     def invoke_widget_action(
         self,
         request: UiWidgetActionInvokeRequest,
     ) -> UiWidgetActionInvokeResult:
         target = self.target_for_operation(request)
-        invoke_results = UiWidgetActionInvokeResultFactory()
         if target is None:
-            return invoke_results.error(
-                request,
-                _unknown_window_error(request),
-            )
-        return invoke_results.invoke(request, target)
+            return _widget_action_invoke_error(request, _unknown_window_error(request))
+        return _invoke_widget_action(request, target)
 
 
 
@@ -828,104 +816,98 @@ class QtTopLevelWindowProjection(
         return isinstance(widget, QMessageBox) and widget.icon() is QMessageBox.Icon.Critical
 
 
-class UiWindowSnapshotResultFactory:
-    """Build UI bridge screenshot results from resolved Qt window targets."""
-
-    def __init__(self) -> None:
-        self._snapshotter = QtWindowSnapshotService()
-
-    def capture(
-        self,
-        request: UiWindowSnapshotRequest,
-        target: WindowProjectionTarget,
-        completed: Callable[[UiWindowSnapshotResult], None] | None = None,
-    ) -> UiWindowSnapshotResult:
-        qt_request = QtWindowSnapshotRequest(
-            widget=target.widget,
-            capture=request,
-            subject_id=request.window_id,
-            title=target.summary.title,
-        )
-        try:
-            if request.frame_condition.observes:
-                if completed is None:
-                    raise ValueError("Observed snapshots require an operation completion owner.")
-                self._snapshotter.observe(
-                    qt_request,
-                    lambda snapshot: completed(self.from_snapshot(request, target, snapshot)),
-                    lambda failure: completed(
-                        self.error(
-                            request,
-                            AgentError.from_exception(
-                                UiBridgeSnapshotWindowOperation.failure_error_code,
-                                failure.error,
-                            ),
-                            summary=target.summary,
-                            observation=failure.observation,
-                        )
-                    ),
-                )
-                return project_dataclass(
-                    UiWindowSnapshotResult,
-                    request,
-                    schema_version=SCHEMA_VERSION,
-                    window_id=request.window_id,
-                    captured=False,
-                    summary=target.summary,
-                )
-            snapshot = self._snapshotter.capture(qt_request)
-        except Exception as exc:
-            return self.error(
+def _capture_window_snapshot(
+    request: UiWindowSnapshotRequest,
+    target: WindowProjectionTarget,
+    completed: Callable[[UiWindowSnapshotResult], None] | None = None,
+) -> UiWindowSnapshotResult:
+    snapshotter = QtWindowSnapshotService()
+    qt_request = QtWindowSnapshotRequest(
+        widget=target.widget,
+        capture=request,
+        subject_id=request.window_id,
+        title=target.summary.title,
+    )
+    try:
+        if request.frame_condition.observes:
+            if completed is None:
+                raise ValueError("Observed snapshots require an operation completion owner.")
+            snapshotter.observe(
+                qt_request,
+                lambda snapshot: completed(_snapshot_result_from_capture(request, target, snapshot)),
+                lambda failure: completed(
+                    _snapshot_error(
+                        request,
+                        AgentError.from_exception(
+                            UiBridgeSnapshotWindowOperation.failure_error_code,
+                            failure.error,
+                        ),
+                        summary=target.summary,
+                        observation=failure.observation,
+                    )
+                ),
+            )
+            return project_dataclass(
+                UiWindowSnapshotResult,
                 request,
-                AgentError.from_exception(UiBridgeSnapshotWindowOperation.failure_error_code, exc),
+                schema_version=SCHEMA_VERSION,
+                window_id=request.window_id,
+                captured=False,
                 summary=target.summary,
             )
-        return self.from_snapshot(request, target, snapshot)
-
-    @staticmethod
-    def from_snapshot(
-        request: UiWindowSnapshotRequest,
-        target: WindowProjectionTarget,
-        snapshot: QtWindowSnapshot,
-    ) -> UiWindowSnapshotResult:
-        return project_dataclass(
-            UiWindowSnapshotResult,
+        snapshot = snapshotter.capture(qt_request)
+    except Exception as exc:
+        return _snapshot_error(
             request,
-            schema_version=SCHEMA_VERSION,
-            window_id=request.window_id,
-            captured=True,
-            resource=AgentResourceRef(
-                uri=snapshot.uri,
-                title=snapshot.title,
-                mime_type=snapshot.mime_type,
-                path=snapshot.path,
-                size_bytes=snapshot.size_bytes,
-                sha256=snapshot.sha256,
-            ),
+            AgentError.from_exception(UiBridgeSnapshotWindowOperation.failure_error_code, exc),
             summary=target.summary,
-            width=snapshot.width,
-            height=snapshot.height,
-            observation=snapshot.observation,
         )
+    return _snapshot_result_from_capture(request, target, snapshot)
 
-    @staticmethod
-    def error(
-        request: UiWindowSnapshotRequest,
-        error: AgentError,
-        *,
-        summary: UiWindowSummary | None = None,
-        observation: WindowVisualObservation | None = None,
-    ) -> UiWindowSnapshotResult:
-        return project_dataclass(
-            UiWindowSnapshotResult,
-            request,
-            schema_version=SCHEMA_VERSION,
-            window_id=request.window_id,
-            captured=False,
-            summary=summary,
-            observation=observation,
-            errors=(error,),
-        )
+
+def _snapshot_result_from_capture(
+    request: UiWindowSnapshotRequest,
+    target: WindowProjectionTarget,
+    snapshot: QtWindowSnapshot,
+) -> UiWindowSnapshotResult:
+    return project_dataclass(
+        UiWindowSnapshotResult,
+        request,
+        schema_version=SCHEMA_VERSION,
+        window_id=request.window_id,
+        captured=True,
+        resource=AgentResourceRef(
+            uri=snapshot.uri,
+            title=snapshot.title,
+            mime_type=snapshot.mime_type,
+            path=snapshot.path,
+            size_bytes=snapshot.size_bytes,
+            sha256=snapshot.sha256,
+        ),
+        summary=target.summary,
+        width=snapshot.width,
+        height=snapshot.height,
+        observation=snapshot.observation,
+    )
+
+
+def _snapshot_error(
+    request: UiWindowSnapshotRequest,
+    error: AgentError,
+    *,
+    summary: UiWindowSummary | None = None,
+    observation: WindowVisualObservation | None = None,
+) -> UiWindowSnapshotResult:
+    return project_dataclass(
+        UiWindowSnapshotResult,
+        request,
+        schema_version=SCHEMA_VERSION,
+        window_id=request.window_id,
+        captured=False,
+        summary=summary,
+        observation=observation,
+        errors=(error,),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1016,300 +998,275 @@ def _item_view_index_at_path(
     return _ItemViewIndexResolution(active_view, current_index)
 
 
-class UiWidgetActionInvokeResultFactory:
-    """Invoke projected widget actions through live Qt widgets."""
+_AUTO_ACTION_KIND = "auto"
 
-    AUTO_ACTION_KIND = "auto"
 
-    def invoke(
-        self,
-        request: UiWidgetActionInvokeRequest,
-        target: WindowProjectionTarget,
-    ) -> UiWidgetActionInvokeResult:
-        try:
-            projection = WidgetTreeProjectionService.project(target.widget)
-            path = _widget_path_from_id(request.path_id)
-        except Exception as exc:
-            return self.error(
-                request,
-                AgentError.from_exception(
-                    UiWidgetActionIssueCode.RESOLUTION_FAILED.value,
-                    exc,
-                ),
-                summary=target.summary,
-            )
-
-        descriptor = _descriptor_at_path(projection.root, path)
-        if descriptor is None:
-            return self.error(
-                request,
-                AgentError(
-                    code=UiWidgetActionIssueCode.WIDGET_UNKNOWN.value,
-                    message=(
-                        f"Widget path_id {request.path_id!r} was not found in "
-                        f"window {request.window_id!r}."
-                    ),
-                    hint="Refresh the widget tree and retry with a current path_id.",
-                ),
-                summary=target.summary,
-            )
-
-        action_summary = UiWidgetTreeResultFactory.action_summary(
-            descriptor,
-            field_semantics=_WidgetFieldSemanticContext.from_target(target),
-            item_semantics=_WidgetItemSemanticContext.from_target(target),
+def _invoke_widget_action(
+    request: UiWidgetActionInvokeRequest,
+    target: WindowProjectionTarget,
+) -> UiWidgetActionInvokeResult:
+    try:
+        projection = WidgetTreeProjectionService.project(target.widget)
+        path = _widget_path_from_id(request.path_id)
+    except Exception as exc:
+        return _widget_action_invoke_error(
+            request,
+            AgentError.from_exception(
+                UiWidgetActionIssueCode.RESOLUTION_FAILED.value,
+                exc,
+            ),
+            summary=target.summary,
         )
 
-        action_kind = self._resolve_action_kind(request, descriptor)
-        if isinstance(action_kind, AgentError):
-            return self.error(request, action_kind, summary=action_summary)
-
-        if action_kind.item_action is not None:
-            return self._invoke_item_action(
-                request,
-                target,
-                path,
-                descriptor,
-                action_summary,
-                action_kind=action_kind,
-            )
-
-        widget = _widget_at_path(target.widget, path)
-        if widget is None:
-            return self.error(
-                request,
-                AgentError(
-                    code=UiWidgetActionIssueCode.WIDGET_UNKNOWN.value,
-                    message=(
-                        f"Widget path_id {request.path_id!r} was not found in "
-                        f"window {request.window_id!r}."
-                    ),
-                    hint="Refresh the widget tree and retry with a current path_id.",
-                ),
-                summary=action_summary,
-            )
-
-        guard_error = self._guard_error(request, descriptor, widget, action_kind)
-        if guard_error is not None:
-            return self.error(
-                request,
-                guard_error,
-                summary=action_summary,
-                action_kind=action_kind.value,
-            )
-
-        return self._invoke_projector_action(
+    descriptor = _descriptor_at_path(projection.root, path)
+    if descriptor is None:
+        return _widget_action_invoke_error(
             request,
+            AgentError(
+                code=UiWidgetActionIssueCode.WIDGET_UNKNOWN.value,
+                message=(
+                    f"Widget path_id {request.path_id!r} was not found in "
+                    f"window {request.window_id!r}."
+                ),
+                hint="Refresh the widget tree and retry with a current path_id.",
+            ),
+            summary=target.summary,
+        )
+
+    action_summary = _widget_action_summary(
+        descriptor,
+        field_semantics=_WidgetFieldSemanticContext.from_target(target),
+        item_semantics=_WidgetItemSemanticContext.from_target(target),
+    )
+
+    action_kind = _resolve_widget_action_kind(request, descriptor)
+    if isinstance(action_kind, AgentError):
+        return _widget_action_invoke_error(request, action_kind, summary=action_summary)
+
+    if action_kind.item_action is not None:
+        return _invoke_item_widget_action(
+            request,
+            target,
+            path,
+            descriptor,
             action_summary,
-            widget,
             action_kind=action_kind,
         )
 
-    def _invoke_projector_action(
-        self,
-        request: UiWidgetActionInvokeRequest,
-        action_summary: UiWidgetActionSummary,
-        widget: QWidget,
-        *,
-        action_kind: WidgetActionKind,
-    ) -> UiWidgetActionInvokeResult:
-        try:
-            DEFAULT_WIDGET_DESCRIPTOR_PROJECTOR_REGISTRY.projector_for(widget).invoke_action(
-                widget,
-                action_kind,
-                target_index=request.target_index,
-            )
-        except WidgetActionUnsupportedError:
-            return self.error(
-                request,
-                AgentError(
-                    code=UiWidgetActionIssueCode.ACTION_UNSUPPORTED.value,
-                    message=(
-                        f"Widget path_id {request.path_id!r} does not support "
-                        f"action kind {action_kind.value!r}."
-                    ),
+    widget = _widget_at_path(target.widget, path)
+    if widget is None:
+        return _widget_action_invoke_error(
+            request,
+            AgentError(
+                code=UiWidgetActionIssueCode.WIDGET_UNKNOWN.value,
+                message=(
+                    f"Widget path_id {request.path_id!r} was not found in "
+                    f"window {request.window_id!r}."
                 ),
-                summary=action_summary,
-                action_kind=action_kind.value,
-            )
-        except WidgetActionTargetInvalidError as error:
-            return self.error(
-                request,
-                AgentError(
-                    code=UiWidgetActionIssueCode.INDEX_INVALID.value,
-                    message=(
-                        f"Target index {request.target_index!r} is outside the "
-                        f"available range for widget path_id {request.path_id!r}."
-                    ),
-                    hint=(
-                        "Refresh the widget tree and choose target_index from 0 "
-                        f"through {error.item_count - 1}."
-                    ),
-                ),
-                summary=action_summary,
-                action_kind=action_kind.value,
-            )
-
-        return UiWidgetActionInvokeResult(
-            schema_version=SCHEMA_VERSION,
-            window_id=request.window_id,
-            path_id=request.path_id,
-            action_kind=action_kind.value,
-            invoked=True,
-            receipt=UiMutationReceipt.accepted_for(request.request_token),
-            summary=action_summary,
-        )
-
-    def _invoke_item_action(
-        self,
-        request: UiWidgetActionInvokeRequest,
-        target: WindowProjectionTarget,
-        path: tuple[int, ...],
-        descriptor: WidgetDescriptor,
-        action_summary: UiWidgetActionSummary,
-        *,
-        action_kind: WidgetActionKind,
-    ) -> UiWidgetActionInvokeResult:
-        guard_error = self._descriptor_guard_error(request, descriptor, action_kind)
-        if guard_error is not None:
-            return self.error(
-                request,
-                guard_error,
-                summary=action_summary,
-                action_kind=action_kind.value,
-            )
-
-        resolution = _item_view_index_at_path(target.widget, path)
-        if resolution is None:
-            return self.error(
-                request,
-                AgentError(
-                    code=UiWidgetActionIssueCode.ACTION_UNSUPPORTED.value,
-                    message=(
-                        f"Widget path_id {request.path_id!r} does not resolve to "
-                        "an actionable item-view row."
-                    ),
-                ),
-                summary=action_summary,
-                action_kind=action_kind.value,
-            )
-
-        action_kind.item_action.defer(resolution.view, resolution.index)
-        return UiWidgetActionInvokeResult(
-            schema_version=SCHEMA_VERSION,
-            window_id=request.window_id,
-            path_id=request.path_id,
-            action_kind=action_kind.value,
-            invoked=True,
-            receipt=UiMutationReceipt.accepted_for(request.request_token),
-            summary=action_summary,
-        )
-
-    def _resolve_action_kind(
-        self,
-        request: UiWidgetActionInvokeRequest,
-        descriptor: WidgetDescriptor,
-    ) -> WidgetActionKind | AgentError:
-        if request.action_kind == self.AUTO_ACTION_KIND:
-            if len(descriptor.action_kinds) == 1:
-                return next(iter(descriptor.action_kinds))
-            default_actions = tuple(
-                kind
-                for kind in descriptor.action_kinds
-                if kind.item_action is not None and kind.item_action.default
-            )
-            if len(default_actions) == 1:
-                return default_actions[0]
-            return self._action_kind_unavailable_error(request, descriptor)
-        try:
-            action_kind = WidgetActionKind(request.action_kind)
-        except ValueError:
-            return self._action_kind_unavailable_error(request, descriptor)
-        if action_kind not in descriptor.action_kinds:
-            return self._action_kind_unavailable_error(request, descriptor)
-        return action_kind
-
-    def _guard_error(
-        self,
-        request: UiWidgetActionInvokeRequest,
-        descriptor: WidgetDescriptor,
-        widget: QWidget,
-        action_kind: WidgetActionKind,
-    ) -> AgentError | None:
-        if not descriptor.visible or not widget.isVisible():
-            return AgentError(
-                code=UiWidgetActionIssueCode.NOT_VISIBLE.value,
-                message=f"Widget path_id {request.path_id!r} is not visible.",
-            )
-        if not descriptor.enabled or not widget.isEnabled():
-            return AgentError(
-                code=UiWidgetActionIssueCode.DISABLED.value,
-                message=f"Widget path_id {request.path_id!r} is disabled.",
-            )
-        if not descriptor.clickable:
-            return AgentError(
-                code=UiWidgetActionIssueCode.NOT_CLICKABLE.value,
-                message=f"Widget path_id {request.path_id!r} is not clickable.",
-            )
-        return None
-
-    def _descriptor_guard_error(
-        self,
-        request: UiWidgetActionInvokeRequest,
-        descriptor: WidgetDescriptor,
-        action_kind: WidgetActionKind,
-    ) -> AgentError | None:
-        if not descriptor.visible:
-            return AgentError(
-                code=UiWidgetActionIssueCode.NOT_VISIBLE.value,
-                message=f"Widget path_id {request.path_id!r} is not visible.",
-            )
-        if not descriptor.enabled:
-            return AgentError(
-                code=UiWidgetActionIssueCode.DISABLED.value,
-                message=f"Widget path_id {request.path_id!r} is disabled.",
-            )
-        if not descriptor.clickable:
-            return AgentError(
-                code=UiWidgetActionIssueCode.NOT_CLICKABLE.value,
-                message=f"Widget path_id {request.path_id!r} is not clickable.",
-            )
-        return None
-
-    @staticmethod
-    def _action_kind_unavailable_error(
-        request: UiWidgetActionInvokeRequest,
-        descriptor: WidgetDescriptor,
-    ) -> AgentError:
-        action_kinds = tuple(kind.value for kind in descriptor.action_kinds)
-        return AgentError(
-            code=UiWidgetActionIssueCode.ACTION_KIND_UNAVAILABLE.value,
-            message=(
-                f"Widget path_id {request.path_id!r} does not expose "
-                f"action kind {request.action_kind!r}."
+                hint="Refresh the widget tree and retry with a current path_id.",
             ),
-            hint=f"Available action kinds: {', '.join(action_kinds) or 'none'}.",
+            summary=action_summary,
         )
 
-    @staticmethod
-    def error(
-        request: UiWidgetActionInvokeRequest,
-        error: AgentError,
-        *,
-        summary: UiWindowSummary | UiWidgetActionSummary | None = None,
-        action_kind: str | None = None,
-    ) -> UiWidgetActionInvokeResult:
-        action_summary = summary if isinstance(summary, UiWidgetActionSummary) else None
-        return UiWidgetActionInvokeResult(
-            schema_version=SCHEMA_VERSION,
-            window_id=request.window_id,
-            path_id=request.path_id,
-            action_kind=action_kind or request.action_kind,
-            invoked=False,
-            receipt=UiMutationReceipt.rejected_for(request.request_token),
+    guard_error = _widget_action_guard_error(request, descriptor, widget=widget)
+    if guard_error is not None:
+        return _widget_action_invoke_error(
+            request,
+            guard_error,
             summary=action_summary,
-            errors=(error,),
+            action_kind=action_kind.value,
         )
+
+    return _invoke_projector_widget_action(
+        request,
+        action_summary,
+        widget,
+        action_kind=action_kind,
+    )
+
+
+def _invoke_projector_widget_action(
+    request: UiWidgetActionInvokeRequest,
+    action_summary: UiWidgetActionSummary,
+    widget: QWidget,
+    *,
+    action_kind: WidgetActionKind,
+) -> UiWidgetActionInvokeResult:
+    try:
+        DEFAULT_WIDGET_DESCRIPTOR_PROJECTOR_REGISTRY.projector_for(widget).invoke_action(
+            widget,
+            action_kind,
+            target_index=request.target_index,
+        )
+    except WidgetActionUnsupportedError:
+        return _widget_action_invoke_error(
+            request,
+            AgentError(
+                code=UiWidgetActionIssueCode.ACTION_UNSUPPORTED.value,
+                message=(
+                    f"Widget path_id {request.path_id!r} does not support "
+                    f"action kind {action_kind.value!r}."
+                ),
+            ),
+            summary=action_summary,
+            action_kind=action_kind.value,
+        )
+    except WidgetActionTargetInvalidError as error:
+        return _widget_action_invoke_error(
+            request,
+            AgentError(
+                code=UiWidgetActionIssueCode.INDEX_INVALID.value,
+                message=(
+                    f"Target index {request.target_index!r} is outside the "
+                    f"available range for widget path_id {request.path_id!r}."
+                ),
+                hint=(
+                    "Refresh the widget tree and choose target_index from 0 "
+                    f"through {error.item_count - 1}."
+                ),
+            ),
+            summary=action_summary,
+            action_kind=action_kind.value,
+        )
+
+    return UiWidgetActionInvokeResult(
+        schema_version=SCHEMA_VERSION,
+        window_id=request.window_id,
+        path_id=request.path_id,
+        action_kind=action_kind.value,
+        invoked=True,
+        receipt=UiMutationReceipt.accepted_for(request.request_token),
+        summary=action_summary,
+    )
+
+
+def _invoke_item_widget_action(
+    request: UiWidgetActionInvokeRequest,
+    target: WindowProjectionTarget,
+    path: tuple[int, ...],
+    descriptor: WidgetDescriptor,
+    action_summary: UiWidgetActionSummary,
+    *,
+    action_kind: WidgetActionKind,
+) -> UiWidgetActionInvokeResult:
+    guard_error = _widget_action_guard_error(request, descriptor)
+    if guard_error is not None:
+        return _widget_action_invoke_error(
+            request,
+            guard_error,
+            summary=action_summary,
+            action_kind=action_kind.value,
+        )
+
+    resolution = _item_view_index_at_path(target.widget, path)
+    if resolution is None:
+        return _widget_action_invoke_error(
+            request,
+            AgentError(
+                code=UiWidgetActionIssueCode.ACTION_UNSUPPORTED.value,
+                message=(
+                    f"Widget path_id {request.path_id!r} does not resolve to "
+                    "an actionable item-view row."
+                ),
+            ),
+            summary=action_summary,
+            action_kind=action_kind.value,
+        )
+
+    assert action_kind.item_action is not None
+    action_kind.item_action.defer(resolution.view, resolution.index)
+    return UiWidgetActionInvokeResult(
+        schema_version=SCHEMA_VERSION,
+        window_id=request.window_id,
+        path_id=request.path_id,
+        action_kind=action_kind.value,
+        invoked=True,
+        receipt=UiMutationReceipt.accepted_for(request.request_token),
+        summary=action_summary,
+    )
+
+
+def _resolve_widget_action_kind(
+    request: UiWidgetActionInvokeRequest,
+    descriptor: WidgetDescriptor,
+) -> WidgetActionKind | AgentError:
+    if request.action_kind == _AUTO_ACTION_KIND:
+        if len(descriptor.action_kinds) == 1:
+            return next(iter(descriptor.action_kinds))
+        default_actions = tuple(
+            kind
+            for kind in descriptor.action_kinds
+            if kind.item_action is not None and kind.item_action.default
+        )
+        if len(default_actions) == 1:
+            return default_actions[0]
+        return _action_kind_unavailable_error(request, descriptor)
+    try:
+        action_kind = WidgetActionKind(request.action_kind)
+    except ValueError:
+        return _action_kind_unavailable_error(request, descriptor)
+    if action_kind not in descriptor.action_kinds:
+        return _action_kind_unavailable_error(request, descriptor)
+    return action_kind
+
+
+def _widget_action_guard_error(
+    request: UiWidgetActionInvokeRequest,
+    descriptor: WidgetDescriptor,
+    *,
+    widget: QWidget | None = None,
+) -> AgentError | None:
+    if not descriptor.visible or (widget is not None and not widget.isVisible()):
+        return AgentError(
+            code=UiWidgetActionIssueCode.NOT_VISIBLE.value,
+            message=f"Widget path_id {request.path_id!r} is not visible.",
+        )
+    if not descriptor.enabled or (widget is not None and not widget.isEnabled()):
+        return AgentError(
+            code=UiWidgetActionIssueCode.DISABLED.value,
+            message=f"Widget path_id {request.path_id!r} is disabled.",
+        )
+    if not descriptor.clickable:
+        return AgentError(
+            code=UiWidgetActionIssueCode.NOT_CLICKABLE.value,
+            message=f"Widget path_id {request.path_id!r} is not clickable.",
+        )
+    return None
+
+
+def _action_kind_unavailable_error(
+    request: UiWidgetActionInvokeRequest,
+    descriptor: WidgetDescriptor,
+) -> AgentError:
+    action_kinds = tuple(kind.value for kind in descriptor.action_kinds)
+    return AgentError(
+        code=UiWidgetActionIssueCode.ACTION_KIND_UNAVAILABLE.value,
+        message=(
+            f"Widget path_id {request.path_id!r} does not expose "
+            f"action kind {request.action_kind!r}."
+        ),
+        hint=f"Available action kinds: {', '.join(action_kinds) or 'none'}.",
+    )
+
+
+def _widget_action_invoke_error(
+    request: UiWidgetActionInvokeRequest,
+    error: AgentError,
+    *,
+    summary: UiWindowSummary | UiWidgetActionSummary | None = None,
+    action_kind: str | None = None,
+) -> UiWidgetActionInvokeResult:
+    action_summary = summary if isinstance(summary, UiWidgetActionSummary) else None
+    return UiWidgetActionInvokeResult(
+        schema_version=SCHEMA_VERSION,
+        window_id=request.window_id,
+        path_id=request.path_id,
+        action_kind=action_kind or request.action_kind,
+        invoked=False,
+        receipt=UiMutationReceipt.rejected_for(request.request_token),
+        summary=action_summary,
+        errors=(error,),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1515,329 +1472,312 @@ class _WidgetItemSemanticContext:
         return record
 
 
-class UiWidgetTreeResultFactory:
-    """Build UI bridge widget-tree results from resolved Qt window targets."""
-
-    def project(
-        self,
-        request: UiWidgetTreeRequest,
-        target: WindowProjectionTarget,
-    ) -> UiWidgetTreeResult:
-        try:
-            projection = WidgetTreeProjectionService.project(
-                target.widget,
-                policy=request.as_projection_policy(),
-            )
-        except Exception as exc:
-            return self.error(
-                request,
-                AgentError.from_exception("ui_widget_tree_projection_failed", exc),
-                summary=target.summary,
-            )
-        return self.from_projection(
+def _project_widget_tree(
+    request: UiWidgetTreeRequest,
+    target: WindowProjectionTarget,
+) -> UiWidgetTreeResult:
+    try:
+        projection = WidgetTreeProjectionService.project(
+            target.widget,
+            policy=request.as_projection_policy(),
+        )
+    except Exception as exc:
+        return _widget_tree_error(
             request,
-            target.summary,
-            projection,
-            field_semantics=_WidgetFieldSemanticContext.from_target(target),
-            item_semantics=_WidgetItemSemanticContext.from_target(target),
+            AgentError.from_exception("ui_widget_tree_projection_failed", exc),
+            summary=target.summary,
         )
+    return _widget_tree_from_projection(
+        request,
+        target.summary,
+        projection,
+        field_semantics=_WidgetFieldSemanticContext.from_target(target),
+        item_semantics=_WidgetItemSemanticContext.from_target(target),
+    )
 
-    @classmethod
-    def from_projection(
-        cls,
-        request: UiWidgetTreeRequest,
-        summary: UiWindowSummary,
-        projection: WidgetTreeProjection,
-        field_semantics: _WidgetFieldSemanticContext | None = None,
-        item_semantics: _WidgetItemSemanticContext | None = None,
-    ) -> UiWidgetTreeResult:
-        if field_semantics is None:
-            field_semantics = _WidgetFieldSemanticContext.empty(summary.window_id)
-        if item_semantics is None:
-            item_semantics = _WidgetItemSemanticContext.empty()
-        action_draft = cls._draft_node(
-            projection.root,
-            actionable_only=False,
-        )
-        assert action_draft is not None
-        draft = cls._draft_node(
-            projection.root,
-            actionable_only=request.actionable_only,
-        )
-        actionable_widgets = tuple(
-            cls.action_summaries_from_draft(
-                action_draft,
-                field_semantics=field_semantics,
-                item_semantics=item_semantics,
-            )
-        )
-        root = None
-        returned_widget_count = 0
-        if request.include_tree and draft is not None:
-            root = cls.node_from_draft(draft)
-            returned_widget_count = cls.included_node_count(draft)
-        return UiWidgetTreeResult(
-            schema_version=SCHEMA_VERSION,
-            window_id=request.window_id,
-            projected=True,
-            root=root,
-            actionable_widgets=actionable_widgets,
-            summary=summary,
-            widget_count=projection.widget_count,
-            actionable_count=len(actionable_widgets),
-            returned_widget_count=returned_widget_count,
-            returned_actionable_count=len(actionable_widgets),
-            tree_truncated=projection.truncated,
-            actionable_widgets_truncated=projection.truncated,
-            actionable_only=request.actionable_only,
-            include_tree=request.include_tree,
-            max_depth=request.max_depth,
-            max_nodes=request.max_nodes,
-        )
 
-    @classmethod
-    def _draft_node(
-        cls,
-        descriptor: WidgetDescriptor,
-        *,
-        actionable_only: bool,
-    ) -> _WidgetTreeNodeDraft | None:
-        children: list[_WidgetTreeNodeDraft] = []
-        for child in descriptor.children:
-            child_draft = cls._draft_node(child, actionable_only=actionable_only)
-            if child_draft is not None:
-                children.append(child_draft)
+def _widget_tree_from_projection(
+    request: UiWidgetTreeRequest,
+    summary: UiWindowSummary,
+    projection: WidgetTreeProjection,
+    field_semantics: _WidgetFieldSemanticContext | None = None,
+    item_semantics: _WidgetItemSemanticContext | None = None,
+) -> UiWidgetTreeResult:
+    if field_semantics is None:
+        field_semantics = _WidgetFieldSemanticContext.empty(summary.window_id)
+    if item_semantics is None:
+        item_semantics = _WidgetItemSemanticContext.empty()
+    action_draft = _draft_widget_node(
+        projection.root,
+        actionable_only=False,
+    )
+    assert action_draft is not None
+    draft = _draft_widget_node(
+        projection.root,
+        actionable_only=request.actionable_only,
+    )
+    actionable_widgets = tuple(
+        _action_summaries_from_draft(
+            action_draft,
+            field_semantics=field_semantics,
+            item_semantics=item_semantics,
+        )
+    )
+    root = None
+    returned_widget_count = 0
+    if request.include_tree and draft is not None:
+        root = _widget_tree_node_from_draft(draft)
+        returned_widget_count = _included_widget_node_count(draft)
+    return UiWidgetTreeResult(
+        schema_version=SCHEMA_VERSION,
+        window_id=request.window_id,
+        projected=True,
+        root=root,
+        actionable_widgets=actionable_widgets,
+        summary=summary,
+        widget_count=projection.widget_count,
+        actionable_count=len(actionable_widgets),
+        returned_widget_count=returned_widget_count,
+        returned_actionable_count=len(actionable_widgets),
+        tree_truncated=projection.truncated,
+        actionable_widgets_truncated=projection.truncated,
+        actionable_only=request.actionable_only,
+        include_tree=request.include_tree,
+        max_depth=request.max_depth,
+        max_nodes=request.max_nodes,
+    )
 
-        if descriptor.path and actionable_only and not descriptor.actionable and not children:
-            return None
-        return _WidgetTreeNodeDraft(descriptor, tuple(children))
 
-    @classmethod
-    def node_from_draft(
-        cls,
-        draft: _WidgetTreeNodeDraft,
-    ) -> UiWidgetTreeNode:
-        return cls.node(
+def _draft_widget_node(
+    descriptor: WidgetDescriptor,
+    *,
+    actionable_only: bool,
+) -> _WidgetTreeNodeDraft | None:
+    children: list[_WidgetTreeNodeDraft] = []
+    for child in descriptor.children:
+        child_draft = _draft_widget_node(child, actionable_only=actionable_only)
+        if child_draft is not None:
+            children.append(child_draft)
+
+    if descriptor.path and actionable_only and not descriptor.actionable and not children:
+        return None
+    return _WidgetTreeNodeDraft(descriptor, tuple(children))
+
+
+def _widget_tree_node_from_draft(draft: _WidgetTreeNodeDraft) -> UiWidgetTreeNode:
+    return _widget_tree_node(
+        draft.descriptor,
+        children=tuple(_widget_tree_node_from_draft(child) for child in draft.children),
+    )
+
+
+def _included_widget_node_count(draft: _WidgetTreeNodeDraft) -> int:
+    return 1 + sum(_included_widget_node_count(child) for child in draft.children)
+
+
+def _action_summaries_from_draft(
+    draft: _WidgetTreeNodeDraft,
+    *,
+    field_semantics: _WidgetFieldSemanticContext,
+    item_semantics: _WidgetItemSemanticContext,
+    ancestors: tuple[_WidgetTreeNodeDraft, ...] = (),
+):
+    if draft.descriptor.actionable:
+        yield _widget_action_summary(
             draft.descriptor,
-            children=tuple(cls.node_from_draft(child) for child in draft.children),
+            context_label=_action_context_label(draft, ancestors),
+            field_semantics=field_semantics,
+            item_semantics=item_semantics,
         )
 
-    @classmethod
-    def included_node_count(cls, draft: _WidgetTreeNodeDraft) -> int:
-        return 1 + sum(cls.included_node_count(child) for child in draft.children)
+    for child in draft.children:
+        yield from _action_summaries_from_draft(
+            child,
+            field_semantics=field_semantics,
+            item_semantics=item_semantics,
+            ancestors=(*ancestors, draft),
+        )
 
-    @classmethod
-    def action_summaries_from_draft(
-        cls,
-        draft: _WidgetTreeNodeDraft,
-        *,
-        field_semantics: _WidgetFieldSemanticContext,
-        item_semantics: _WidgetItemSemanticContext,
-        ancestors: tuple[_WidgetTreeNodeDraft, ...] = (),
-    ):
-        if draft.descriptor.actionable:
-            summary = cls.action_summary(
-                draft.descriptor,
-                context_label=cls.action_context_label(draft, ancestors),
-                field_semantics=field_semantics,
-                item_semantics=item_semantics,
-            )
-            yield summary
 
-        for child in draft.children:
-            yield from cls.action_summaries_from_draft(
-                child,
-                field_semantics=field_semantics,
-                item_semantics=item_semantics,
-                ancestors=(*ancestors, draft),
-            )
-
-    @classmethod
-    def action_summary(
-        cls,
-        descriptor: WidgetDescriptor,
-        *,
-        context_label: str | None = None,
-        field_semantics: _WidgetFieldSemanticContext | None = None,
-        item_semantics: _WidgetItemSemanticContext | None = None,
-    ) -> UiWidgetActionSummary:
-        label = cls.action_label(descriptor)
-        action_kinds = tuple(kind.value for kind in descriptor.action_kinds)
-        summary = project_dataclass(
-            UiWidgetActionSummary,
+def _widget_action_summary(
+    descriptor: WidgetDescriptor,
+    *,
+    context_label: str | None = None,
+    field_semantics: _WidgetFieldSemanticContext | None = None,
+    item_semantics: _WidgetItemSemanticContext | None = None,
+) -> UiWidgetActionSummary:
+    label = _widget_action_label(descriptor)
+    action_kinds = tuple(kind.value for kind in descriptor.action_kinds)
+    summary = project_dataclass(
+        UiWidgetActionSummary,
+        descriptor,
+        label=label,
+        geometry=_widget_rect(descriptor.geometry),
+        global_geometry=_widget_rect(descriptor.global_geometry),
+        action_kinds=action_kinds,
+        context_label=context_label,
+    )
+    return overlay_non_none_dataclass(
+        summary,
+        _action_semantic_carrier(
             descriptor,
             label=label,
-            geometry=cls.rect(descriptor.geometry),
-            global_geometry=cls.rect(descriptor.global_geometry),
             action_kinds=action_kinds,
-            context_label=context_label,
+            field_semantics=field_semantics,
+            item_semantics=item_semantics,
+        ),
+    )
+
+
+def _action_semantic_carrier(
+    descriptor: WidgetDescriptor,
+    *,
+    label: str | None,
+    action_kinds: tuple[str, ...],
+    field_semantics: _WidgetFieldSemanticContext | None,
+    item_semantics: _WidgetItemSemanticContext | None,
+) -> UiWidgetActionSemanticCarrier:
+    if field_semantics is not None:
+        field_record = field_semantics.for_descriptor(descriptor)
+        if field_record is not None:
+            return field_record.to_action_carrier(window_id=field_semantics.window_id)
+    if item_semantics is not None:
+        item_record = item_semantics.for_descriptor(descriptor)
+        if item_record is not None:
+            return item_record.to_action_carrier()
+    if _is_field_reset_action_fields(
+        class_name=descriptor.class_name,
+        label=label,
+        object_name=descriptor.object_name,
+        action_kinds=action_kinds,
+    ):
+        return UiWidgetActionSemanticCarrier(action_role=FIELD_RESET_ACTION_ROLE)
+    return UiWidgetActionSemanticCarrier()
+
+
+def _action_context_label(
+    draft: _WidgetTreeNodeDraft,
+    ancestors: tuple[_WidgetTreeNodeDraft, ...],
+) -> str | None:
+    branch = draft
+    for ancestor in reversed(ancestors):
+        siblings = tuple(
+            child
+            for child in ancestor.children
+            if child.descriptor.path != branch.descriptor.path
         )
-        return overlay_non_none_dataclass(
-            summary,
-            cls.action_semantic_carrier(
-                descriptor,
-                label=label,
-                action_kinds=action_kinds,
-                field_semantics=field_semantics,
-                item_semantics=item_semantics,
-            ),
-        )
-
-    @staticmethod
-    def action_semantic_carrier(
-        descriptor: WidgetDescriptor,
-        *,
-        label: str | None,
-        action_kinds: tuple[str, ...],
-        field_semantics: _WidgetFieldSemanticContext | None,
-        item_semantics: _WidgetItemSemanticContext | None,
-    ) -> UiWidgetActionSemanticCarrier:
-        if field_semantics is not None:
-            field_record = field_semantics.for_descriptor(descriptor)
-            if field_record is not None:
-                return field_record.to_action_carrier(window_id=field_semantics.window_id)
-        if item_semantics is not None:
-            item_record = item_semantics.for_descriptor(descriptor)
-            if item_record is not None:
-                return item_record.to_action_carrier()
-        if _is_field_reset_action_fields(
-            class_name=descriptor.class_name,
-            label=label,
-            object_name=descriptor.object_name,
-            action_kinds=action_kinds,
-        ):
-            return UiWidgetActionSemanticCarrier(action_role=FIELD_RESET_ACTION_ROLE)
-        return UiWidgetActionSemanticCarrier()
-
-    @classmethod
-    def action_context_label(
-        cls,
-        draft: _WidgetTreeNodeDraft,
-        ancestors: tuple[_WidgetTreeNodeDraft, ...],
-    ) -> str | None:
-        branch = draft
-        for ancestor in reversed(ancestors):
-            siblings = tuple(
-                child
-                for child in ancestor.children
-                if child.descriptor.path != branch.descriptor.path
-            )
-            if siblings:
-                label = cls._first_context_label(siblings)
-                if label:
-                    return label
-            branch = ancestor
-        return None
-
-    @classmethod
-    def _first_context_label(
-        cls,
-        drafts: tuple[_WidgetTreeNodeDraft, ...],
-    ) -> str | None:
-        for draft in drafts:
-            descriptor = draft.descriptor
-            if not descriptor.actionable and not descriptor.action_kinds:
-                label = cls._descriptor_context_label(descriptor)
-                if label:
-                    return label
-            child_label = cls._first_context_label(draft.children)
-            if child_label:
-                return child_label
-        return None
-
-    @staticmethod
-    def _descriptor_context_label(descriptor: WidgetDescriptor) -> str | None:
-        for label in (
-            descriptor.text,
-            descriptor.title,
-            descriptor.accessible_name,
-        ):
+        if siblings:
+            label = _first_context_label(siblings)
             if label:
                 return label
-        return None
+        branch = ancestor
+    return None
 
-    @staticmethod
-    def action_label(descriptor: WidgetDescriptor) -> str | None:
-        for label in (
-            descriptor.text,
-            descriptor.title,
-            descriptor.accessible_name,
-            descriptor.current_text,
-            descriptor.object_name,
-        ):
+
+def _first_context_label(drafts: tuple[_WidgetTreeNodeDraft, ...]) -> str | None:
+    for draft in drafts:
+        descriptor = draft.descriptor
+        if not descriptor.actionable and not descriptor.action_kinds:
+            label = _descriptor_context_label(descriptor)
             if label:
                 return label
-        return None
+        child_label = _first_context_label(draft.children)
+        if child_label:
+            return child_label
+    return None
 
-    @classmethod
-    def node(
-        cls,
-        descriptor: WidgetDescriptor,
-        *,
-        children: tuple[UiWidgetTreeNode, ...] | None = None,
-    ) -> UiWidgetTreeNode:
-        return UiWidgetTreeNode(
-            path=descriptor.path,
-            path_id=descriptor.path_id,
-            child_index=descriptor.child_index,
-            class_name=descriptor.class_name,
-            object_name=descriptor.object_name,
-            visible=descriptor.visible,
-            enabled=descriptor.enabled,
-            geometry=cls.rect(descriptor.geometry),
-            global_geometry=cls.rect(descriptor.global_geometry),
-            tool_tip=descriptor.tool_tip,
-            status_tip=descriptor.status_tip,
-            whats_this=descriptor.whats_this,
-            window_title=descriptor.window_title,
-            accessible_name=descriptor.accessible_name,
-            accessible_description=descriptor.accessible_description,
-            text=descriptor.text,
-            text_truncated=descriptor.text_truncated,
-            title=descriptor.title,
-            action_kinds=tuple(kind.value for kind in descriptor.action_kinds),
-            clickable=descriptor.clickable,
-            actionable=descriptor.actionable,
-            checkable=descriptor.checkable,
-            checked=descriptor.checked,
-            current_index=descriptor.current_index,
-            current_text=descriptor.current_text,
-            item_count=descriptor.item_count,
-            item_texts=descriptor.item_texts,
-            children=(
-                tuple(cls.node(child) for child in descriptor.children)
-                if children is None
-                else children
-            ),
-        )
 
-    @staticmethod
-    def rect(rect: WidgetRect) -> UiWidgetRect:
-        return UiWidgetRect(
-            x=rect.x,
-            y=rect.y,
-            width=rect.width,
-            height=rect.height,
-        )
+def _descriptor_context_label(descriptor: WidgetDescriptor) -> str | None:
+    for label in (
+        descriptor.text,
+        descriptor.title,
+        descriptor.accessible_name,
+    ):
+        if label:
+            return label
+    return None
 
-    @staticmethod
-    def error(
-        request: UiWidgetTreeRequest,
-        error: AgentError,
-        *,
-        summary: UiWindowSummary | None = None,
-    ) -> UiWidgetTreeResult:
-        return UiWidgetTreeResult(
-            schema_version=SCHEMA_VERSION,
-            window_id=request.window_id,
-            projected=False,
-            summary=summary,
-            errors=(error,),
-            actionable_only=request.actionable_only,
-            include_tree=request.include_tree,
-            max_depth=request.max_depth,
-            max_nodes=request.max_nodes,
-        )
+
+def _widget_action_label(descriptor: WidgetDescriptor) -> str | None:
+    for label in (
+        descriptor.text,
+        descriptor.title,
+        descriptor.accessible_name,
+        descriptor.current_text,
+        descriptor.object_name,
+    ):
+        if label:
+            return label
+    return None
+
+
+def _widget_tree_node(
+    descriptor: WidgetDescriptor,
+    *,
+    children: tuple[UiWidgetTreeNode, ...] | None = None,
+) -> UiWidgetTreeNode:
+    return UiWidgetTreeNode(
+        path=descriptor.path,
+        path_id=descriptor.path_id,
+        child_index=descriptor.child_index,
+        class_name=descriptor.class_name,
+        object_name=descriptor.object_name,
+        visible=descriptor.visible,
+        enabled=descriptor.enabled,
+        geometry=_widget_rect(descriptor.geometry),
+        global_geometry=_widget_rect(descriptor.global_geometry),
+        tool_tip=descriptor.tool_tip,
+        status_tip=descriptor.status_tip,
+        whats_this=descriptor.whats_this,
+        window_title=descriptor.window_title,
+        accessible_name=descriptor.accessible_name,
+        accessible_description=descriptor.accessible_description,
+        text=descriptor.text,
+        text_truncated=descriptor.text_truncated,
+        title=descriptor.title,
+        action_kinds=tuple(kind.value for kind in descriptor.action_kinds),
+        clickable=descriptor.clickable,
+        actionable=descriptor.actionable,
+        checkable=descriptor.checkable,
+        checked=descriptor.checked,
+        current_index=descriptor.current_index,
+        current_text=descriptor.current_text,
+        item_count=descriptor.item_count,
+        item_texts=descriptor.item_texts,
+        children=(
+            tuple(_widget_tree_node(child) for child in descriptor.children)
+            if children is None
+            else children
+        ),
+    )
+
+
+def _widget_rect(rect: WidgetRect) -> UiWidgetRect:
+    return UiWidgetRect(
+        x=rect.x,
+        y=rect.y,
+        width=rect.width,
+        height=rect.height,
+    )
+
+
+def _widget_tree_error(
+    request: UiWidgetTreeRequest,
+    error: AgentError,
+    *,
+    summary: UiWindowSummary | None = None,
+) -> UiWidgetTreeResult:
+    return UiWidgetTreeResult(
+        schema_version=SCHEMA_VERSION,
+        window_id=request.window_id,
+        projected=False,
+        summary=summary,
+        errors=(error,),
+        actionable_only=request.actionable_only,
+        include_tree=request.include_tree,
+        max_depth=request.max_depth,
+        max_nodes=request.max_nodes,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1970,7 +1910,7 @@ class UiWindowProjectionService(
         if managed_route is not None and request.open_policy.create_if_missing:
             return self._focused_result(request, managed_route.focus())
 
-        result = ScopeWindowNavigationService.navigate(
+        result = navigate_scope_window(
             WindowNavigationRequest(
                 scope_id=identity.window_id,
                 create_if_missing=request.open_policy.create_if_missing,
@@ -2081,7 +2021,7 @@ class UiWindowProjectionService(
         if managed_route is not None and request.open_policy.create_if_missing:
             return self._navigate_static_route(request, managed_route, completed)
 
-        result = ScopeWindowNavigationService.navigate(
+        result = navigate_scope_window(
             WindowNavigationRequest(
                 scope_id=identity.window_id,
                 item_id=request.item_id,
@@ -2392,7 +2332,7 @@ class UiWindowProjectionService(
             )
 
         if create_if_missing and ScopeWindowRegistry.find_handler(identity.window_id) is not None:
-            navigation = ScopeWindowNavigationService.navigate(
+            navigation = navigate_scope_window(
                 WindowNavigationRequest(
                     scope_id=identity.window_id,
                     create_if_missing=True,

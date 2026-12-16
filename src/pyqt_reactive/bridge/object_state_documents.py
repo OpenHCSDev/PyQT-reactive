@@ -31,7 +31,7 @@ from formbridge.services.function_pattern_code_document import (
 )
 from objectstate import ObjectStateRegistry
 
-from pyqt_reactive.services.scope_window_navigation import ScopeWindowNavigationService
+from pyqt_reactive.services.scope_window_navigation import navigate_scope_window
 from pyqt_reactive.services.window_manager import WindowManager
 from pyqt_reactive.services.window_navigation import WindowNavigationRequest
 
@@ -143,7 +143,7 @@ class ObjectStateScopeCodeDocumentProvider(WindowCodeDocumentDriverBackedProvide
         for scope_id in UiStableWindowIdentityDeclaration.manager_scopes_for_window_id(
             address.scope_id
         ):
-            result = ScopeWindowNavigationService.navigate(
+            result = navigate_scope_window(
                 WindowNavigationRequest(
                     scope_id=scope_id,
                     create_if_missing=True,
