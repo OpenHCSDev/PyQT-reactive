@@ -89,7 +89,7 @@ from pyqt_reactive.services.widget_tree_projection import (
     WidgetDescriptor,
     WidgetRect,
     WidgetTreeProjection,
-    WidgetTreeProjectionService,
+    project_widget_tree,
 )
 from pyqt_reactive.services.window_manager import WindowManager
 from pyqt_reactive.services.window_navigation import (
@@ -1006,7 +1006,7 @@ def _invoke_widget_action(
     target: WindowProjectionTarget,
 ) -> UiWidgetActionInvokeResult:
     try:
-        projection = WidgetTreeProjectionService.project(target.widget)
+        projection = project_widget_tree(target.widget)
         path = _widget_path_from_id(request.path_id)
     except Exception as exc:
         return _widget_action_invoke_error(
@@ -1477,7 +1477,7 @@ def _project_widget_tree(
     target: WindowProjectionTarget,
 ) -> UiWidgetTreeResult:
     try:
-        projection = WidgetTreeProjectionService.project(
+        projection = project_widget_tree(
             target.widget,
             policy=request.as_projection_policy(),
         )

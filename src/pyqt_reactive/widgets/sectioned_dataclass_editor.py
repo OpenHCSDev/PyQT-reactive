@@ -52,7 +52,12 @@ from pyqt_reactive.forms.inline_dataclass_context import (
     InlineDataclassChildFieldIdentity,
     InlineDataclassFormContext,
 )
-from pyqt_reactive.forms.widget_creation_config import EnabledTitleWidgetMoveAuthority
+from pyqt_reactive.forms.widget_creation_config import (
+    bind_title_label_to_checkbox,
+    prepare_title_reset_button,
+    title_field_flash_target,
+    wrap_checkbox_widget_for_title,
+)
 from pyqt_reactive.protocols import (
     ChangeSignalEmitter,
     ChildFieldChromeRefreshable,
@@ -420,17 +425,16 @@ class NoTitleCheckbox(TitleCheckbox):
         on_reset: Callable[[], None],
         provenance_button: QWidget | None,
     ) -> AttachedTitleCheckbox:
-        title_row = EnabledTitleWidgetMoveAuthority()
         checkbox = NoneAwareCheckBox(groupbox)
         checkbox.setToolTip(tooltip)
         checkbox.toggled.connect(lambda checked: on_toggled(bool(checked)))
-        title_widget = title_row.wrap_checkbox_widget_for_title(checkbox, groupbox.color_scheme)
-        title_row.bind_title_label_to_checkbox(groupbox, checkbox)
+        title_widget = wrap_checkbox_widget_for_title(checkbox, groupbox.color_scheme)
+        bind_title_label_to_checkbox(groupbox, checkbox)
         from formbridge.utils.styling_utils import RESET_BUTTON_SYMBOL
 
         reset_button = QPushButton(RESET_BUTTON_SYMBOL, groupbox)
         reset_button.setToolTip("Reset enabled to default")
-        title_row.prepare_title_reset_button(reset_button, groupbox.color_scheme)
+        prepare_title_reset_button(reset_button, groupbox.color_scheme)
         reset_button.clicked.connect(lambda _checked=False: on_reset())
         groupbox.addEnableableWidgets(title_widget, reset_button, provenance_button)
         return AttachedTitleCheckbox(
@@ -485,7 +489,7 @@ class AttachedTitleCheckbox(TitleCheckbox):
         chrome.style_reset_button(self.reset_button, field_name)
 
     def flash_target(self) -> StructuralFlashTarget | None:
-        return EnabledTitleWidgetMoveAuthority.title_field_flash_target(
+        return title_field_flash_target(
             container=self.groupbox,
             title_widget=self.title_widget,
             checkbox_widget=self.checkbox,

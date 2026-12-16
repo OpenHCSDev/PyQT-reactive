@@ -383,8 +383,8 @@ def test_synchronous_widget_failure_balances_and_fails_root_transaction(qapp):
 
     from pyqt_reactive.forms.form_init_service import (
         BuildConfig,
-        FormBuildOrchestrator,
         FormBuildTransaction,
+        build_form_widgets,
     )
 
     manager = QWidget()
@@ -413,7 +413,7 @@ def test_synchronous_widget_failure_balances_and_fails_root_transaction(qapp):
             ValueError,
             match="deliberate synchronous build failure",
         ):
-            FormBuildOrchestrator().build_widgets(
+            build_form_widgets(
                 manager,
                 layout,
                 [SimpleNamespace(name="value")],
@@ -471,18 +471,18 @@ def test_post_build_failure_is_published_without_finalizing(qapp, monkeypatch):
     """Semantic finalization shares the transaction's Qt callback boundary."""
     from objectstate import ObjectState, ObjectStateRegistry, set_base_config_type
 
-    from pyqt_reactive.forms.form_init_service import FormBuildOrchestrator
+    import pyqt_reactive.forms.form_init_service as form_init_service
     from pyqt_reactive.forms.parameter_form_manager import (
         FormManagerConfig,
         ParameterFormManager,
     )
     from pyqt_reactive.theming import ColorScheme
 
-    def fail_finalization(_orchestrator, _manager):
+    def fail_finalization(_manager):
         raise ValueError("deliberate post-build failure")
 
     monkeypatch.setattr(
-        FormBuildOrchestrator,
+        form_init_service,
         "_execute_post_build_sequence",
         fail_finalization,
     )

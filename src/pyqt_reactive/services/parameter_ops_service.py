@@ -84,8 +84,8 @@ class ParameterOpsService:
             # Update widget directly if exists
             if param_name in manager.widgets:
                 widget = manager.widgets[param_name]
-                from .signal_service import SignalService
-                with SignalService.block_signals(widget):
+                from pyqt_reactive.services.signal_service import block_signals
+                with block_signals(widget):
                     manager._widget_service.overwrite_widget_value(
                         widget, reset_value, param_name, skip_context_behavior=False, manager=manager
                     )
@@ -113,11 +113,11 @@ class ParameterOpsService:
         if param_name in manager.widgets:
             container = manager.widgets[param_name]
             from .widget_service import WidgetService
-            from .signal_service import SignalService
+            from pyqt_reactive.services.signal_service import block_signals
 
             checkbox = WidgetService.find_optional_checkbox(manager, param_name)
             if checkbox:
-                with SignalService.block_signals(checkbox):
+                with block_signals(checkbox):
                     checkbox.setChecked(reset_value is not None and reset_value.enabled)
 
             group = WidgetService.find_group_box(container)
@@ -164,8 +164,8 @@ class ParameterOpsService:
             return
 
         widget = manager.widgets[param_name]
-        from .signal_service import SignalService
-        with SignalService.block_signals(widget):
+        from pyqt_reactive.services.signal_service import block_signals
+        with block_signals(widget):
             manager._widget_service.overwrite_widget_value(
                 widget,
                 reset_value,

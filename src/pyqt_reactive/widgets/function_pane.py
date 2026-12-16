@@ -369,7 +369,10 @@ class FunctionPaneWidget(GroupBoxWithHelp):
 
     def _move_enabled_widget_to_title(self):
         """Move enabled widget using shared groupbox machinery."""
-        from pyqt_reactive.forms.widget_creation_config import EnabledTitleWidgetMoveAuthority, EnabledTitleWidgetMoveRequest
+        from pyqt_reactive.forms.widget_creation_config import (
+            EnabledTitleWidgetMoveRequest,
+            move_enabled_widget_to_title,
+        )
 
         if self._enabled_widget_moved or not self.form_manager:
             return
@@ -381,7 +384,7 @@ class FunctionPaneWidget(GroupBoxWithHelp):
             return
 
         self._enabled_widget_moved = True
-        EnabledTitleWidgetMoveAuthority().move(EnabledTitleWidgetMoveRequest(
+        move_enabled_widget_to_title(EnabledTitleWidgetMoveRequest(
             nested_manager=self.form_manager,
             parent_manager=self,
             nested_param_name=self.form_manager.field_id,

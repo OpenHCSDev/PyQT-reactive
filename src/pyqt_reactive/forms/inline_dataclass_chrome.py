@@ -24,8 +24,8 @@ from pyqt_reactive.forms.inline_dataclass_context import (
     InlineDataclassFormContext,
 )
 from pyqt_reactive.forms.widget_creation_config import (
-    EnabledTitleWidgetMoveAuthority,
     ResetButtonStyler,
+    create_title_provenance_button,
 )
 from pyqt_reactive.theming import ColorScheme
 from pyqt_reactive.widgets.shared.clickable_help_components import (
@@ -289,7 +289,7 @@ class InlineDataclassChildChrome(ChildFieldChrome):
         self.context.update_reset_button_styling(button, field_name)
 
     def provenance_button(self, field_name: str, color_scheme) -> QWidget | None:
-        return EnabledTitleWidgetMoveAuthority.create_title_provenance_button(
+        return create_title_provenance_button(
             state=self.context.state,
             dotted_path=self.context.child_path(field_name).value,
             color_scheme=color_scheme,
