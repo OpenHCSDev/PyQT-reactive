@@ -5,6 +5,8 @@ Provides a compact slider UI for scrubbing through the ENTIRE system history.
 All ObjectStates across all scopes are captured together for coherent time-travel.
 """
 
+from __future__ import annotations
+
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
