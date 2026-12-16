@@ -5,7 +5,6 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QTableWidget, QWidget
 
-from pyqt_reactive.widgets.shared.scope_border_renderer import ScopeBorderRenderer
 from formbridge.theming.scope_color_receiver import ScopeColorSchemeReceiver
 from pyqt_reactive.widgets.shared.scope_visual_config import ScopeColorScheme
 
@@ -27,9 +26,8 @@ class _ScopedTableBorderOverlay(QWidget):
         del event
         if self._scope_color_scheme is None:
             return
-        ScopeBorderRenderer.paint_border_layers(
+        self._scope_color_scheme.paint_border_layers(
             self,
-            self._scope_color_scheme,
             self.rect(),
             radius=3,
         )
@@ -55,7 +53,7 @@ class ScopedTableWidget(QTableWidget):
             self.update()
             return
 
-        border_width = ScopeBorderRenderer.border_width(scheme)
+        border_width = scheme.border_width()
         self.setStyleSheet(
             f"{self._base_style_sheet}\n"
             "QTableWidget { "

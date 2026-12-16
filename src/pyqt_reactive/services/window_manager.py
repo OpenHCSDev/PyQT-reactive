@@ -69,62 +69,6 @@ class WindowLookupResult:
         return self.status is WindowLookupStatus.PRESENT and self.window is not None
 
 
-class NavigationRetryScheduler:
-    """Schedule bounded navigation retries while forms/lists finish building."""
-
-    MAX_RETRIES = 10
-    RETRY_DELAY_MS = 50
-
-    @classmethod
-    def schedule(
-        cls,
-        request: RegisteredWindowNavigationRequest,
-        driver: WindowNavigationDriver,
-        retry_counts: dict[int, int],
-        check_and_navigate: Callable[[], None],
-    ) -> bool:
-        def retry_after_build() -> None:
-            QTimer.singleShot(cls.RETRY_DELAY_MS, check_and_navigate)
-
-        if driver.register_readiness_callback(
-            request,
-            retry_after_build,
-        ):
-            cls.clear(request, retry_counts)
-            return True
-
-        navigation_key = id(request)
-        current_retry_count = cls._retry_count(navigation_key, retry_counts)
-        if current_retry_count >= cls.MAX_RETRIES:
-            logger.warning("[WINDOW_MGR] Max retries reached for navigation")
-            return False
-
-        next_retry_count = current_retry_count + 1
-        retry_counts[navigation_key] = next_retry_count
-        logger.debug(
-            "[WINDOW_MGR] Scheduling navigation retry attempt %s",
-            next_retry_count,
-        )
-
-        QTimer.singleShot(cls.RETRY_DELAY_MS, check_and_navigate)
-        return True
-
-    @staticmethod
-    def clear(
-        request: RegisteredWindowNavigationRequest,
-        retry_counts: dict[int, int],
-    ) -> None:
-        navigation_key = id(request)
-        if navigation_key in retry_counts:
-            del retry_counts[navigation_key]
-
-    @staticmethod
-    def _retry_count(navigation_key: int, retry_counts: dict[int, int]) -> int:
-        if navigation_key in retry_counts:
-            return retry_counts[navigation_key]
-        return 0
-
-
 class WindowManager:
     """Global registry for scoped windows with navigation support.
 
@@ -613,6 +557,35 @@ class WindowManager:
                 )
         return False
 
+    _MAX_NAVIGATION_RETRIES = 10
+    _NAVIGATION_RETRY_DELAY_MS = 50
+
+    @classmethod
+    def _schedule_navigation_retry(
+        cls,
+        request: RegisteredWindowNavigationRequest,
+        driver: WindowNavigationDriver,
+        check_and_navigate: Callable[[], None],
+    ) -> bool:
+        def retry_after_build() -> None:
+            QTimer.singleShot(cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate)
+
+        if driver.register_readiness_callback(request, retry_after_build):
+            cls._navigation_retry_counts.pop(id(request), None)
+            return True
+
+        navigation_key = id(request)
+        current_retry_count = cls._navigation_retry_counts.get(navigation_key, 0)
+        if current_retry_count >= cls._MAX_NAVIGATION_RETRIES:
+            logger.warning("[WINDOW_MGR] Max retries reached for navigation")
+            return False
+
+        next_retry_count = current_retry_count + 1
+        cls._navigation_retry_counts[navigation_key] = next_retry_count
+        logger.debug("[WINDOW_MGR] Scheduling navigation retry attempt %s", next_retry_count)
+        QTimer.singleShot(cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate)
+        return True
+
     @classmethod
     def _deferred_navigate(
         cls,
@@ -637,7 +610,7 @@ class WindowManager:
             if finished:
                 return
             finished = True
-            NavigationRetryScheduler.clear(request, cls._navigation_retry_counts)
+            cls._navigation_retry_counts.pop(id(request), None)
             if completed is not None:
                 completed(result)
 
@@ -661,10 +634,9 @@ class WindowManager:
                 finish(RegisteredWindowNavigationCompletion(False, window_alive=False))
                 return
             if readiness.needs_wait:
-                scheduled = NavigationRetryScheduler.schedule(
+                scheduled = cls._schedule_navigation_retry(
                     request,
                     driver,
-                    cls._navigation_retry_counts,
                     _check_and_navigate,
                 )
                 if scheduled:

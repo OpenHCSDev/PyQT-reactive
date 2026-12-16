@@ -28,7 +28,6 @@ from pyqt_reactive.widgets.shared.dirty_window_presenter import (
 from pyqt_reactive.theming import AccentChromeColorPolicy
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QWidget
-from pyqt_reactive.widgets.shared.scope_border_renderer import ScopeBorderRenderer
 from pyqt_reactive.widgets.shared.config_tree_contracts import ScopeColorSchemeHost
 from pyqt_reactive.services.scope_color_service import ScopeColorService
 from objectstate import ScopeKey
@@ -481,9 +480,8 @@ class BaseManagedWindow(QDialog, ScopeColorSchemeHost):
         layers = self._scope_color_scheme.step_border_layers
         if not layers:
             return
-        ScopeBorderRenderer.paint_border_layers(
+        self._scope_color_scheme.paint_border_layers(
             self,
-            self._scope_color_scheme,
             self.rect(),
         )
 
