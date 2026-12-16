@@ -16,18 +16,15 @@ from enum import Enum
 from types import UnionType
 from typing import Callable, ClassVar, Dict, Type, Optional, Iterable, Mapping, Union, get_args, get_origin
 
-from PySide6.QtCore import Qt, QRect
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter, QFont, QFontMetrics, QBrush
 from PySide6.QtWidgets import QTreeWidget, QTreeWidgetItem, QStyledItemDelegate, QStyleOptionViewItem, QStyle
 
 from metaclass_registry import AutoRegisterMeta
 from objectstate.lazy_factory import get_base_type_for_lazy, is_lazy_dataclass
-from objectstate import DottedFieldPath, is_ui_hidden_config_type
-from pyqt_reactive.widgets.shared.config_tree_contracts import (
-    ConfigTreeFlashManager,
-    ScopeColorSchemeHost,
-    TreeFlashColorProvider,
-)
+from objectstate import DottedFieldPath, ObjectState, is_ui_hidden_config_type
+from pyqt_reactive.widgets.shared.config_tree_contracts import ScopeColorSchemeHost, TreeFlashColorProvider
+from pyqt_reactive.forms.parameter_form_manager import ParameterFormManager
 from pyqt_reactive.widgets.shared.scope_visual_config import ScopeColorScheme
 
 logger = logging.getLogger(__name__)
@@ -288,7 +285,7 @@ class ConfigHierarchyTreeHelper:
         *,
         header_label: str = "Configuration Hierarchy",
         minimum_width: int = 0,  # Allow collapsing to 0 for splitter
-        flash_manager: Optional[ConfigTreeFlashManager] = None,
+        flash_manager: Optional[ParameterFormManager] = None,
         state: Optional['ObjectState'] = None,
         strip_config_suffix: bool = False,
     ) -> QTreeWidget:
@@ -305,7 +302,7 @@ class ConfigHierarchyTreeHelper:
         tree.setMinimumWidth(minimum_width)  # 0 allows free movement in splitter
         tree.setExpandsOnDoubleClick(False)
 
-        if flash_manager is not None and not isinstance(flash_manager, ConfigTreeFlashManager):
+        if flash_manager is not None and not isinstance(flash_manager, ParameterFormManager):
             raise TypeError(
                 "Config hierarchy tree flash support requires ConfigTreeFlashManager "
                 f"but received {type(flash_manager).__name__}."
@@ -344,7 +341,7 @@ class ConfigHierarchyTreeHelper:
         self,
         *,
         root_dataclass: Type,
-        form_manager: ConfigTreeFlashManager,
+        form_manager: ParameterFormManager,
         state: Optional['ObjectState'] = None,
         strip_config_suffix: bool = True,
         on_item_double_clicked: TreeItemDoubleClickHandler,
@@ -367,7 +364,7 @@ class ConfigHierarchyTreeHelper:
         self,
         *,
         dataclass_params: Dict[str, Type],
-        form_manager: ConfigTreeFlashManager,
+        form_manager: ParameterFormManager,
         state: Optional['ObjectState'] = None,
         strip_config_suffix: bool = True,
         on_item_double_clicked: TreeItemDoubleClickHandler,
@@ -390,7 +387,7 @@ class ConfigHierarchyTreeHelper:
         self,
         *,
         tree: QTreeWidget,
-        form_manager: ConfigTreeFlashManager,
+        form_manager: ParameterFormManager,
         on_item_double_clicked: TreeItemDoubleClickHandler,
     ) -> None:
         """Finish tree wiring after a caller-specific population strategy."""

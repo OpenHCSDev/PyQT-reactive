@@ -471,23 +471,6 @@ class WindowTargetOperationProjectionMixin(ABC):
         return invoke_results.invoke(request, target)
 
 
-@dataclass(frozen=True, slots=True)
-class FocusableWindowRouteMixin(ABC):
-    """Shared focus algorithm for static focusable window routes."""
-
-    focus_action: Callable[[], None]
-
-    @abstractmethod
-    def summary(self) -> UiWindowSummary:
-        raise NotImplementedError
-
-    @abstractmethod
-    def target(self, *, create_if_missing: bool) -> WindowProjectionTarget | None:
-        raise NotImplementedError
-
-    def focus(self) -> UiWindowSummary:
-        self.focus_action()
-        return self.summary()
 
 
 @dataclass(frozen=True, slots=True)
@@ -562,9 +545,10 @@ class EmbeddedWindowRoute:
 
 
 @dataclass(frozen=True, slots=True)
-class ManagedWindowRoute(FocusableWindowRouteMixin):
+class ManagedWindowRoute(ABC):
     """Focusable WindowManager-backed static window route."""
 
+    focus_action: Callable[[], None]
     identity: UiWindowIdentity
     title: str
 
@@ -618,6 +602,10 @@ class ManagedWindowRoute(FocusableWindowRouteMixin):
             focusable=True,
             manager_scope=scope,
         )
+
+    def focus(self) -> UiWindowSummary:
+        self.focus_action()
+        return self.summary()
 
 
 @dataclass(frozen=True, slots=True)
@@ -807,195 +795,6 @@ class OpenWindowManagerScope:
         )
 
 
-class ScopeWindowTargetOperationProjectionABC(
-    WindowTargetOperationProjectionMixin,
-    ABC,
-):
-    """Shared target lookup for WindowManager and scope-registry projections."""
-
-    @abstractmethod
-    def _route_index(self) -> WindowRouteIndex:
-        raise NotImplementedError
-
-    @abstractmethod
-    def _dynamic_scope_projection(self) -> DynamicScopeWindowProjection:
-        raise NotImplementedError
-
-    def target_for_operation(
-        self,
-        request: UiWindowOperationRequest,
-    ) -> WindowProjectionTarget | None:
-        identity = request.as_identity()
-        return self._target(
-            identity,
-            create_if_missing=request.open_policy.create_if_missing,
-        )
-
-    def _target(
-        self,
-        identity: UiWindowIdentity,
-        *,
-        create_if_missing: bool,
-    ) -> WindowProjectionTarget | None:
-        route_index = self._route_index()
-        embedded_route = self._embedded_route_resolution(
-            identity,
-            route_index,
-            resolve_scope_alias=False,
-        )
-        if embedded_route is not None:
-            return embedded_route.target(create_if_missing=create_if_missing)
-
-        managed_route = self._managed_route_resolution(
-            identity,
-            route_index,
-            resolve_scope_alias=False,
-        )
-        if managed_route is not None:
-            return managed_route.target(create_if_missing=create_if_missing)
-
-        open_target = self._open_dynamic_target(identity)
-        if open_target is not None:
-            return open_target
-
-        embedded_alias = self._embedded_route_resolution(
-            identity,
-            route_index,
-            resolve_scope_alias=True,
-        )
-        if embedded_alias is not None:
-            return embedded_alias.target(create_if_missing=create_if_missing)
-
-        managed_alias = self._managed_route_resolution(
-            identity,
-            route_index,
-            resolve_scope_alias=True,
-        )
-        if managed_alias is not None:
-            return managed_alias.target(create_if_missing=create_if_missing)
-
-        scope = UiWindowManagerScope.from_identity(self._resolved_window_identity(identity))
-        scope_widget = WindowManager.get_window(scope.value)
-        if scope_widget is not None:
-            return WindowProjectionTarget(
-                widget=scope_widget,
-                summary=self._dynamic_scope_projection().summary(
-                    identity,
-                    scope.value,
-                ),
-            )
-
-        if create_if_missing and ScopeWindowRegistry.find_handler(identity.window_id) is not None:
-            navigation = ScopeWindowNavigationService.navigate(
-                WindowNavigationRequest(
-                    scope_id=identity.window_id,
-                    create_if_missing=True,
-                )
-            )
-            if navigation.focused:
-                target_scope_id = navigation.window_scope_id or scope.value
-                scope_widget = WindowManager.get_window(target_scope_id)
-                if scope_widget is not None:
-                    return WindowProjectionTarget(
-                        widget=scope_widget,
-                        summary=self._dynamic_scope_projection().summary(
-                            identity,
-                            target_scope_id,
-                        ),
-                    )
-
-        return None
-
-    def _embedded_route_resolution(
-        self,
-        identity: UiWindowIdentity,
-        route_index: WindowRouteIndex,
-        *,
-        resolve_scope_alias: bool,
-    ) -> WindowRouteResolution | None:
-        return self._static_route_resolution(
-            identity,
-            route_index.embedded_route,
-            resolve_scope_alias=resolve_scope_alias,
-        )
-
-    def _managed_route_resolution(
-        self,
-        identity: UiWindowIdentity,
-        route_index: WindowRouteIndex,
-        *,
-        resolve_scope_alias: bool,
-    ) -> WindowRouteResolution | None:
-        return self._static_route_resolution(
-            identity,
-            route_index.managed_route,
-            resolve_scope_alias=resolve_scope_alias,
-        )
-
-    def _static_route_resolution(
-        self,
-        identity: UiWindowIdentity,
-        route_for_identity: Callable[
-            [UiWindowIdentity],
-            EmbeddedWindowRoute | ManagedWindowRoute | None,
-        ],
-        *,
-        resolve_scope_alias: bool,
-    ) -> WindowRouteResolution | None:
-        route_identity = identity
-        if resolve_scope_alias:
-            route_identity = self._resolved_window_identity(identity)
-            if route_identity == identity:
-                return None
-
-        route = route_for_identity(route_identity)
-        if route is None:
-            return None
-        return WindowRouteResolution(
-            request_identity=identity,
-            route_identity=route_identity,
-            route=route,
-        )
-
-    def _open_dynamic_target(
-        self,
-        identity: UiWindowIdentity,
-    ) -> WindowProjectionTarget | None:
-        open_scope = self._open_window_manager_scope(identity)
-        if open_scope is None:
-            return None
-        return open_scope.target(self._dynamic_scope_projection())
-
-    @classmethod
-    def _open_window_manager_scope_id(cls, identity: UiWindowIdentity) -> str | None:
-        open_scope = cls._open_window_manager_scope(identity)
-        if open_scope is None:
-            return None
-        return open_scope.scope_id
-
-    @staticmethod
-    def _open_window_manager_scope(
-        identity: UiWindowIdentity,
-    ) -> OpenWindowManagerScope | None:
-        for scope_id in UiStableWindowIdentityDeclaration.manager_scopes_for_window_id(
-            identity.window_id
-        ):
-            widget = WindowManager.get_window(scope_id)
-            if widget is not None:
-                return OpenWindowManagerScope(
-                    identity=identity,
-                    scope_id=scope_id,
-                    widget=widget,
-                )
-        return None
-
-    @staticmethod
-    def _resolved_window_identity(identity: UiWindowIdentity) -> UiWindowIdentity:
-        route = ScopeWindowRegistry.find_handler(identity.window_id)
-        if route is None:
-            return identity
-        target = route.navigation_target(identity.window_id)
-        return UiWindowIdentity(window_id=target.window_scope_id)
 
 
 class QtTopLevelWindowProjection(
@@ -1676,37 +1475,6 @@ class UiWidgetActionInvokeResultFactory:
 
 
 @dataclass(frozen=True, slots=True)
-class _WidgetGeometryKey:
-    """Stable enough bridge key for matching live form widgets to descriptors."""
-
-    x: int
-    y: int
-    width: int
-    height: int
-
-    @classmethod
-    def from_qwidget(cls, widget: QWidget) -> _WidgetGeometryKey:
-        rect = widget.rect()
-        top_left = widget.mapToGlobal(rect.topLeft())
-        return cls(
-            x=top_left.x(),
-            y=top_left.y(),
-            width=rect.width(),
-            height=rect.height(),
-        )
-
-    @classmethod
-    def from_descriptor(cls, descriptor: WidgetDescriptor) -> _WidgetGeometryKey:
-        rect = descriptor.global_geometry
-        return cls(
-            x=rect.x,
-            y=rect.y,
-            width=rect.width,
-            height=rect.height,
-        )
-
-
-@dataclass(frozen=True, slots=True)
 class _WidgetFieldSemanticRecord:
     """Field semantics for one live widget action."""
 
@@ -1729,7 +1497,7 @@ class _WidgetFieldSemanticContext:
     """Form-manager-backed lookup for widget action ObjectState semantics."""
 
     window_id: str
-    records_by_geometry: dict[_WidgetGeometryKey, _WidgetFieldSemanticRecord]
+    records_by_geometry: dict[WidgetRect, _WidgetFieldSemanticRecord]
 
     @classmethod
     def empty(cls, window_id: str) -> _WidgetFieldSemanticContext:
@@ -1743,7 +1511,7 @@ class _WidgetFieldSemanticContext:
         if not isinstance(target.widget, BaseManagedWindow):
             return cls.empty(target.summary.window_id)
 
-        records: dict[_WidgetGeometryKey, _WidgetFieldSemanticRecord] = {}
+        records: dict[WidgetRect, _WidgetFieldSemanticRecord] = {}
         for form_manager in target.widget.form_managers():
             cls._collect_form_manager(records, form_manager)
         return cls(
@@ -1754,7 +1522,7 @@ class _WidgetFieldSemanticContext:
     @classmethod
     def _collect_form_manager(
         cls,
-        records: dict[_WidgetGeometryKey, _WidgetFieldSemanticRecord],
+        records: dict[WidgetRect, _WidgetFieldSemanticRecord],
         form_manager: ParameterFormManager,
     ) -> None:
         state = form_manager.state
@@ -1785,7 +1553,7 @@ class _WidgetFieldSemanticContext:
     @classmethod
     def _add_field_widget(
         cls,
-        records: dict[_WidgetGeometryKey, _WidgetFieldSemanticRecord],
+        records: dict[WidgetRect, _WidgetFieldSemanticRecord],
         *,
         form_manager: ParameterFormManager,
         state: ObjectState,
@@ -1796,7 +1564,16 @@ class _WidgetFieldSemanticContext:
         field_path = form_manager._object_state_path_for_field(field_name).value
         if field_path not in state.parameters:
             return
-        records[_WidgetGeometryKey.from_qwidget(widget)] = _WidgetFieldSemanticRecord(
+        rect = widget.rect()
+        top_left = widget.mapToGlobal(rect.topLeft())
+        records[
+            WidgetRect(
+                x=top_left.x(),
+                y=top_left.y(),
+                width=rect.width(),
+                height=rect.height(),
+            )
+        ] = _WidgetFieldSemanticRecord(
             action_role=action_role,
             projection=ObjectStateFieldSemanticProjection.of(
                 state,
@@ -1808,7 +1585,7 @@ class _WidgetFieldSemanticContext:
         self,
         descriptor: WidgetDescriptor,
     ) -> _WidgetFieldSemanticRecord | None:
-        return self.records_by_geometry.get(_WidgetGeometryKey.from_descriptor(descriptor))
+        return self.records_by_geometry.get(descriptor.global_geometry)
 
 
 @dataclass(frozen=True, slots=True)
@@ -2278,7 +2055,7 @@ class UiWidgetActionSummaryPolicy:
 
 
 class UiWindowProjectionService(
-    ScopeWindowTargetOperationProjectionABC,
+    WindowTargetOperationProjectionMixin,
     WindowCatalogProjectionABC,
 ):
     """Project the main-window/WindowManager window graph into agent DTOs."""
@@ -2709,6 +2486,182 @@ class UiWindowProjectionService(
                 else (WindowProjectionResults.unsupported_navigation_target(request),)
             ),
         )
+
+    def target_for_operation(
+        self,
+        request: UiWindowOperationRequest,
+    ) -> WindowProjectionTarget | None:
+        identity = request.as_identity()
+        return self._target(
+            identity,
+            create_if_missing=request.open_policy.create_if_missing,
+        )
+
+    def _target(
+        self,
+        identity: UiWindowIdentity,
+        *,
+        create_if_missing: bool,
+    ) -> WindowProjectionTarget | None:
+        route_index = self._route_index()
+        embedded_route = self._embedded_route_resolution(
+            identity,
+            route_index,
+            resolve_scope_alias=False,
+        )
+        if embedded_route is not None:
+            return embedded_route.target(create_if_missing=create_if_missing)
+
+        managed_route = self._managed_route_resolution(
+            identity,
+            route_index,
+            resolve_scope_alias=False,
+        )
+        if managed_route is not None:
+            return managed_route.target(create_if_missing=create_if_missing)
+
+        open_target = self._open_dynamic_target(identity)
+        if open_target is not None:
+            return open_target
+
+        embedded_alias = self._embedded_route_resolution(
+            identity,
+            route_index,
+            resolve_scope_alias=True,
+        )
+        if embedded_alias is not None:
+            return embedded_alias.target(create_if_missing=create_if_missing)
+
+        managed_alias = self._managed_route_resolution(
+            identity,
+            route_index,
+            resolve_scope_alias=True,
+        )
+        if managed_alias is not None:
+            return managed_alias.target(create_if_missing=create_if_missing)
+
+        scope = UiWindowManagerScope.from_identity(self._resolved_window_identity(identity))
+        scope_widget = WindowManager.get_window(scope.value)
+        if scope_widget is not None:
+            return WindowProjectionTarget(
+                widget=scope_widget,
+                summary=self._dynamic_scope_projection().summary(
+                    identity,
+                    scope.value,
+                ),
+            )
+
+        if create_if_missing and ScopeWindowRegistry.find_handler(identity.window_id) is not None:
+            navigation = ScopeWindowNavigationService.navigate(
+                WindowNavigationRequest(
+                    scope_id=identity.window_id,
+                    create_if_missing=True,
+                )
+            )
+            if navigation.focused:
+                target_scope_id = navigation.window_scope_id or scope.value
+                scope_widget = WindowManager.get_window(target_scope_id)
+                if scope_widget is not None:
+                    return WindowProjectionTarget(
+                        widget=scope_widget,
+                        summary=self._dynamic_scope_projection().summary(
+                            identity,
+                            target_scope_id,
+                        ),
+                    )
+
+        return None
+
+    def _embedded_route_resolution(
+        self,
+        identity: UiWindowIdentity,
+        route_index: WindowRouteIndex,
+        *,
+        resolve_scope_alias: bool,
+    ) -> WindowRouteResolution | None:
+        return self._static_route_resolution(
+            identity,
+            route_index.embedded_route,
+            resolve_scope_alias=resolve_scope_alias,
+        )
+
+    def _managed_route_resolution(
+        self,
+        identity: UiWindowIdentity,
+        route_index: WindowRouteIndex,
+        *,
+        resolve_scope_alias: bool,
+    ) -> WindowRouteResolution | None:
+        return self._static_route_resolution(
+            identity,
+            route_index.managed_route,
+            resolve_scope_alias=resolve_scope_alias,
+        )
+
+    def _static_route_resolution(
+        self,
+        identity: UiWindowIdentity,
+        route_for_identity: Callable[
+            [UiWindowIdentity],
+            EmbeddedWindowRoute | ManagedWindowRoute | None,
+        ],
+        *,
+        resolve_scope_alias: bool,
+    ) -> WindowRouteResolution | None:
+        route_identity = identity
+        if resolve_scope_alias:
+            route_identity = self._resolved_window_identity(identity)
+            if route_identity == identity:
+                return None
+
+        route = route_for_identity(route_identity)
+        if route is None:
+            return None
+        return WindowRouteResolution(
+            request_identity=identity,
+            route_identity=route_identity,
+            route=route,
+        )
+
+    def _open_dynamic_target(
+        self,
+        identity: UiWindowIdentity,
+    ) -> WindowProjectionTarget | None:
+        open_scope = self._open_window_manager_scope(identity)
+        if open_scope is None:
+            return None
+        return open_scope.target(self._dynamic_scope_projection())
+
+    @classmethod
+    def _open_window_manager_scope_id(cls, identity: UiWindowIdentity) -> str | None:
+        open_scope = cls._open_window_manager_scope(identity)
+        if open_scope is None:
+            return None
+        return open_scope.scope_id
+
+    @staticmethod
+    def _open_window_manager_scope(
+        identity: UiWindowIdentity,
+    ) -> OpenWindowManagerScope | None:
+        for scope_id in UiStableWindowIdentityDeclaration.manager_scopes_for_window_id(
+            identity.window_id
+        ):
+            widget = WindowManager.get_window(scope_id)
+            if widget is not None:
+                return OpenWindowManagerScope(
+                    identity=identity,
+                    scope_id=scope_id,
+                    widget=widget,
+                )
+        return None
+
+    @staticmethod
+    def _resolved_window_identity(identity: UiWindowIdentity) -> UiWindowIdentity:
+        route = ScopeWindowRegistry.find_handler(identity.window_id)
+        if route is None:
+            return identity
+        target = route.navigation_target(identity.window_id)
+        return UiWindowIdentity(window_id=target.window_scope_id)
 
 
 class ManagedWindowActionProvider(UiActionProviderABC):

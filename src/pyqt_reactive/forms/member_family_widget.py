@@ -70,11 +70,17 @@ class MemberConstructionDialog(QDialog):
         super().accept()
 
 
-class MemberValueControl(PlaceholderStateMixin, ValueGettable, ValueSettable, ChangeSignalEmitter, CurrentValueValidatable):
-    """The value, change and validation contracts of a member editor."""
 
 
-class MemberFamilyWidget(MemberValueControl, QWidget, metaclass=PyQtWidgetMeta):
+class MemberFamilyWidget(
+    PlaceholderStateMixin,
+    ValueGettable,
+    ValueSettable,
+    ChangeSignalEmitter,
+    CurrentValueValidatable,
+    QWidget,
+    metaclass=PyQtWidgetMeta,
+):
     """A member selector and a disposable scoped view of the same ObjectState."""
 
     changed = Signal(object)

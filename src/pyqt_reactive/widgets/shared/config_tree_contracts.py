@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Optional
+from typing import Optional
 
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QTreeWidget, QWidget
+from PySide6.QtWidgets import QWidget
 
 from pyqt_reactive.widgets.shared.scope_visual_config import ScopeColorScheme
 
@@ -31,36 +31,3 @@ class TreeFlashColorProvider(ABC):
         ...
 
 
-class ConfigTreeFlashManager(TreeFlashColorProvider):
-    """Full flash/dirty contract required by ConfigHierarchyTreeHelper."""
-
-    _on_build_complete_callbacks: list[Callable[[], None]]
-
-    @abstractmethod
-    def _get_scoped_flash_key(self, key: str) -> str:
-        """Return the scoped ObjectState path used by the flash coordinator."""
-        ...
-
-    @abstractmethod
-    def register_flash_tree_item(
-        self,
-        key: str,
-        tree: QTreeWidget,
-        get_index: Callable[[], Any],
-    ) -> None:
-        """Register a tree item with the flash coordinator."""
-        ...
-
-    @abstractmethod
-    def update_groupbox_dirty_markers(
-        self,
-        dirty_prefixes: set[str],
-        sig_diff_prefixes: set[str],
-    ) -> None:
-        """Synchronize groupbox dirty markers with tree dirty state."""
-        ...
-
-    @abstractmethod
-    def register_repaint_callback(self, callback: Callable[[], None]) -> None:
-        """Register a repaint callback used during flash animation."""
-        ...

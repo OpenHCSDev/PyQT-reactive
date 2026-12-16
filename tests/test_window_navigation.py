@@ -289,16 +289,17 @@ def test_terminal_navigation_reports_destroyed_window_once(qapp, qtbot):
 
 
 def test_scrollable_terminal_exposure_uses_actual_target_viewport(qtbot):
-    from PySide6.QtWidgets import QWidget, QScrollArea, QVBoxLayout, QLabel
+    from PySide6.QtWidgets import QDialog, QLabel, QScrollArea, QVBoxLayout, QWidget
     from pyqt_reactive.services.window_manager import WindowManager
     from pyqt_reactive.services.window_navigation import RegisteredWindowNavigationReadiness
     from pyqt_reactive.widgets.shared.scrollable_form_mixin import (
-        ScrollableFormMixin, ScrollableFormWindowNavigationDriver, ScrollTarget,
+        ScrollableFormWindowNavigationDriver, ScrollTarget,
     )
+    from pyqt_reactive.windows.config_window import ConfigWindow
 
-    class Owner(QWidget, ScrollableFormMixin):
+    class Owner(ConfigWindow):
         def __init__(self):
-            super().__init__()
+            QDialog.__init__(self)
             self.resize(300, 180)
             self.scroll_area = QScrollArea(self)
             self.scroll_area.setWidgetResizable(True)

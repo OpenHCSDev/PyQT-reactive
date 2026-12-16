@@ -14,7 +14,6 @@ from typing import ClassVar, get_args, get_origin
 from magicgui.widgets import Widget as MagicGuiWidget
 from magicgui.widgets import create_widget
 from metaclass_registry import AutoRegisterMeta
-from objectstate import DataclassFieldAccess
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QIntValidator, QValidator
 from PySide6.QtWidgets import (
@@ -41,7 +40,7 @@ from python_introspect import (
 )
 
 from formbridge.forms.parameter_info_types import ParameterInfo
-from formbridge.forms.parameter_value_contracts import FormObject, ParameterValue, WidgetValue
+from formbridge.forms.parameter_value_contracts import ParameterValue, WidgetValue
 from pyqt_reactive.protocols import (
     ChangeSignalEmitter,
     CurrentValueValidatable,
@@ -85,8 +84,25 @@ TEXT_CHANGE_COMMIT_DEBOUNCE_MS = 120
 # ==================== None-Aware Widget Classes ====================
 # Defined at top so they can be used throughout this file.
 
-class DebouncedTextSignalMixin:
-    """Nominal mixin for line edits that coalesce rapid text changes."""
+
+
+class NoneAwareTextValueMixin:
+    """Shared text assignment for widgets that encode None as empty text."""
+
+    def set_value(self, value: ParameterValue | None) -> None:
+        if value is None:
+            text_value = ""
+        else:
+            text_value = str(value)
+        self.setText(text_value)
+
+    def connect_change_signal(self, callback: ParameterSignalCallback) -> None:
+        """Implement ChangeSignalEmitter ABC."""
+        self.connect_debounced_text_signal(callback, self.get_value)
+
+    def disconnect_change_signal(self, callback: ParameterSignalCallback) -> None:
+        """Implement ChangeSignalEmitter ABC."""
+        self.disconnect_debounced_text_signal(callback)
 
     def __init__(self, *args, **kwargs):
         self._text_change_emitters = {}
@@ -109,25 +125,6 @@ class DebouncedTextSignalMixin:
         emitter = self._text_change_emitters.pop(callback, None)
         if emitter is not None:
             emitter.disconnect()
-
-
-class NoneAwareTextValueMixin(DebouncedTextSignalMixin):
-    """Shared text assignment for widgets that encode None as empty text."""
-
-    def set_value(self, value: ParameterValue | None) -> None:
-        if value is None:
-            text_value = ""
-        else:
-            text_value = str(value)
-        self.setText(text_value)
-
-    def connect_change_signal(self, callback: ParameterSignalCallback) -> None:
-        """Implement ChangeSignalEmitter ABC."""
-        self.connect_debounced_text_signal(callback, self.get_value)
-
-    def disconnect_change_signal(self, callback: ParameterSignalCallback) -> None:
-        """Implement ChangeSignalEmitter ABC."""
-        self.disconnect_debounced_text_signal(callback)
 
 
 class NoneAwareLineEdit(

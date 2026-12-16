@@ -3,16 +3,16 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLineEdit, QScrollArea, QWidget
+from PySide6.QtWidgets import QDialog, QLineEdit, QScrollArea, QWidget
 
 from pyqt_reactive.widgets.shared.scrollable_form_mixin import (
-    ScrollableFormMixin,
     ScrollableFormWindowNavigationDriver,
     ScrollTarget,
 )
+from pyqt_reactive.windows.config_window import ConfigWindow
 
 
-class _NavigationHarness(QWidget, ScrollableFormMixin):
+class _NavigationHarness(ConfigWindow):
     def __init__(
         self,
         scroll_area: QScrollArea,
@@ -20,7 +20,7 @@ class _NavigationHarness(QWidget, ScrollableFormMixin):
         exact_target: ScrollTarget | None,
         fallback_target: ScrollTarget,
     ) -> None:
-        super().__init__()
+        QDialog.__init__(self)
         self.scroll_area = scroll_area
         self.form_manager = SimpleNamespace()
         self.exact_target = exact_target
