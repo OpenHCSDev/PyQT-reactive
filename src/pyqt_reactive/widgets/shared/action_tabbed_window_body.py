@@ -289,43 +289,13 @@ class ActionTabbedWindowBody(QWidget):
         """Colour the selected and hovered tab with a scope accent."""
         if self.color_scheme is None:
             return
-        self.tab_bar.setStyleSheet(f"""
-            QTabBar::tab {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.input_bg)};
-                color: {self.color_scheme.to_hex(self.color_scheme.text_primary)};
-                padding: 0px 16px;
-                margin-right: 2px;
-                border: none;
-                border-radius: 4px 4px 0 0;
-                height: {CURRENT_LAYOUT.button_height}px;
-            }}
-            QTabBar::tab:selected {{
-                background-color: {accent_color.name()};
-                color: white;
-            }}
-            QTabBar::tab:hover:!selected {{
-                background-color: {accent_color.lighter(115).name()};
-                color: white;
-            }}
-        """)
+        self.tab_bar.setStyleSheet(
+            self.color_scheme.styles.generate_action_tab_bar_style(accent_color)
+        )
 
     def _apply_default_tab_style(self) -> None:
         if self.color_scheme is None:
             return
-        self.tab_bar.setStyleSheet(f"""
-            QTabBar::tab {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.input_bg)};
-                color: {self.color_scheme.to_hex(self.color_scheme.text_primary)};
-                padding: 0px 16px;
-                margin-right: 2px;
-                border: 1px solid {self.color_scheme.to_hex(self.color_scheme.text_primary)};
-                border-radius: 4px 4px 0 0;
-                height: {CURRENT_LAYOUT.button_height}px;
-            }}
-            QTabBar::tab:selected {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.selection_bg)};
-            }}
-            QTabBar::tab:hover {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.button_hover_bg)};
-            }}
-        """)
+        self.tab_bar.setStyleSheet(
+            self.color_scheme.styles.generate_action_tab_bar_style()
+        )

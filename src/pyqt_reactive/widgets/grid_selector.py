@@ -51,26 +51,38 @@ class GridAddressing(ABC):
 
 
 class CellState(ABC):
-    """How a cell button looks; names are ``ColorScheme`` attributes."""
+    """How a cell button looks; color selectors read typed ``ColorScheme`` fields."""
 
-    background: ClassVar[str]
-    text: ClassVar[str]
-    border: ClassVar[str | None] = None
-    hover_background: ClassVar[str | None] = None
+    @classmethod
+    @abstractmethod
+    def background_color(cls, cs: ColorScheme) -> tuple[int, int, int]: ...
+
+    @classmethod
+    @abstractmethod
+    def text_color(cls, cs: ColorScheme) -> tuple[int, int, int]: ...
+
+    @classmethod
+    def border_color(cls, cs: ColorScheme) -> tuple[int, int, int] | None:
+        return None
+
+    @classmethod
+    def hover_background_color(cls, cs: ColorScheme) -> tuple[int, int, int] | None:
+        return None
 
     @classmethod
     def style(cls, cs: ColorScheme) -> str:
-        border = f"2px solid {cs.to_hex(getattr(cs, cls.border))}" if cls.border else "none"
+        border_rgb = cls.border_color(cs)
+        border = f"2px solid {cs.to_hex(border_rgb)}" if border_rgb is not None else "none"
+        hover_rgb = cls.hover_background_color(cs)
         hover = (
-            f"QPushButton:hover {{ background-color: "
-            f"{cs.to_hex(getattr(cs, cls.hover_background))}; }}"
-            if cls.hover_background
+            f"QPushButton:hover {{ background-color: {cs.to_hex(hover_rgb)}; }}"
+            if hover_rgb is not None
             else ""
         )
         return f"""
             QPushButton {{
-                background-color: {cs.to_hex(getattr(cs, cls.background))};
-                color: {cs.to_hex(getattr(cs, cls.text))};
+                background-color: {cs.to_hex(cls.background_color(cs))};
+                color: {cs.to_hex(cls.text_color(cs))};
                 border: {border};
                 border-radius: 3px;
             }}
@@ -81,22 +93,43 @@ class CellState(ABC):
 class EmptyCell(CellState):
     """A grid position no available cell occupies."""
 
-    background = "button_disabled_bg"
-    text = "button_disabled_text"
+    @classmethod
+    def background_color(cls, cs: ColorScheme) -> tuple[int, int, int]:
+        return cs.button_disabled_bg
+
+    @classmethod
+    def text_color(cls, cs: ColorScheme) -> tuple[int, int, int]:
+        return cs.button_disabled_text
 
 
 class AvailableCell(CellState):
     """A cell that can be selected."""
 
-    background = "button_normal_bg"
-    text = "button_text"
-    hover_background = "button_hover_bg"
+    @classmethod
+    def background_color(cls, cs: ColorScheme) -> tuple[int, int, int]:
+        return cs.button_normal_bg
+
+    @classmethod
+    def text_color(cls, cs: ColorScheme) -> tuple[int, int, int]:
+        return cs.button_text
+
+    @classmethod
+    def hover_background_color(cls, cs: ColorScheme) -> tuple[int, int, int]:
+        return cs.button_hover_bg
 
 
 class SelectedCell(CellState):
-    background = "selection_bg"
-    text = "selection_text"
-    border = "border_color"
+    @classmethod
+    def background_color(cls, cs: ColorScheme) -> tuple[int, int, int]:
+        return cs.selection_bg
+
+    @classmethod
+    def text_color(cls, cs: ColorScheme) -> tuple[int, int, int]:
+        return cs.selection_text
+
+    @classmethod
+    def border_color(cls, cs: ColorScheme) -> tuple[int, int, int]:
+        return cs.border_color
 
 
 @dataclass(frozen=True, slots=True)

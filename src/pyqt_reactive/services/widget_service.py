@@ -13,7 +13,8 @@ Key features:
 4. Read-only styling that maintains normal appearance
 """
 
-from typing import Any, Optional, List, Type, Callable, Dict
+from functools import singledispatch
+from typing import Any, Optional, Type, Callable, Dict
 from PySide6.QtWidgets import (
     QWidget, QCheckBox, QLineEdit, QSpinBox, QDoubleSpinBox, 
     QComboBox, QTextEdit, QAbstractSpinBox
@@ -25,23 +26,46 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+@singledispatch
+def _apply_readonly(widget: QWidget, color_scheme) -> None:
+    logger.warning(f"No read-only styling for {type(widget).__name__}")
+
+
+@_apply_readonly.register(QLineEdit)
+@_apply_readonly.register(QTextEdit)
+def _apply_readonly_text(widget: QLineEdit | QTextEdit, color_scheme) -> None:
+    widget.setReadOnly(True)
+    widget.setStyleSheet(f"color: {color_scheme.to_hex(color_scheme.text_primary)};")
+
+
+@_apply_readonly.register(QSpinBox)
+@_apply_readonly.register(QDoubleSpinBox)
+def _apply_readonly_spinbox(widget: QSpinBox | QDoubleSpinBox, color_scheme) -> None:
+    widget.setReadOnly(True)
+    widget.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+    widget.setStyleSheet(f"color: {color_scheme.to_hex(color_scheme.text_primary)};")
+
+
+@_apply_readonly.register(QComboBox)
+def _apply_readonly_combobox(widget: QComboBox, color_scheme) -> None:
+    widget.setEnabled(False)
+    widget.setStyleSheet(f"""
+        QComboBox:disabled {{
+            color: {color_scheme.to_hex(color_scheme.text_primary)};
+            background-color: {color_scheme.to_hex(color_scheme.input_bg)};
+        }}
+    """)
+
+
+@_apply_readonly.register(QCheckBox)
+def _apply_readonly_checkbox(widget: QCheckBox, color_scheme) -> None:
+    widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+
 class WidgetService:
     """
     Consolidated service for widget finding, styling, and value updates.
-
-    Examples:
-        service = WidgetService()
-        
-        # Find widgets:
-        checkbox = WidgetService.find_optional_checkbox(manager, param_name)
-        widget = WidgetService.get_widget_safe(manager, param_name)
-        
-        # Style widgets:
-        WidgetService.make_readonly(widget, color_scheme)
-        WidgetService.apply_dimming(widget, opacity=0.5)
-        
-        # Update widget values:
-        service.update_widget_value(widget, value, param_name, manager=manager)
     """
 
     def __init__(self):
@@ -90,21 +114,6 @@ class WidgetService:
             group_box_type = GroupBoxWithHelp
         
         return container.findChild(group_box_type)
-
-    @staticmethod
-    def get_widget_safe(manager, param_name: str) -> Optional[QWidget]:
-        """Safely get a widget from manager's widgets dict."""
-        widget = manager.widgets.get(param_name)
-        if widget:
-            logger.debug(f"Found widget for param_name={param_name}, type={type(widget).__name__}")
-        return widget
-
-    @staticmethod
-    def find_all_input_widgets(container: QWidget, widget_ops) -> List[QWidget]:
-        """Find all input widgets within a container."""
-        widgets = widget_ops.get_all_value_widgets(container)
-        logger.debug(f"Found {len(widgets)} input widgets in container")
-        return widgets
 
     # ========== PARAMETER DISPLAY INFO ==========
 
@@ -155,75 +164,7 @@ class WidgetService:
     @staticmethod
     def make_readonly(widget: QWidget, color_scheme) -> None:
         """Make a widget read-only without greying it out."""
-        if isinstance(widget, (QLineEdit, QTextEdit)):
-            widget.setReadOnly(True)
-            widget.setStyleSheet(f"color: {color_scheme.to_hex(color_scheme.text_primary)};")
-        elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
-            widget.setReadOnly(True)
-            widget.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
-            widget.setStyleSheet(f"color: {color_scheme.to_hex(color_scheme.text_primary)};")
-        elif isinstance(widget, QComboBox):
-            widget.setEnabled(False)
-            widget.setStyleSheet(f"""
-                QComboBox:disabled {{
-                    color: {color_scheme.to_hex(color_scheme.text_primary)};
-                    background-color: {color_scheme.to_hex(color_scheme.input_bg)};
-                }}
-            """)
-        elif isinstance(widget, QCheckBox):
-            widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-            widget.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        else:
-            logger.warning(f"No read-only styling for {type(widget).__name__}")
-
-    @staticmethod
-    def apply_dimming(widget: QWidget, opacity: float = 0.5) -> None:
-        """Apply visual dimming to a widget."""
-        if not (0.0 <= opacity <= 1.0):
-            raise ValueError(f"Opacity must be 0.0-1.0, got {opacity}")
-        widget.setWindowOpacity(opacity)
-
-    @staticmethod
-    def remove_dimming(widget: QWidget) -> None:
-        """Remove visual dimming from a widget."""
-        widget.setWindowOpacity(1.0)
-
-    @staticmethod
-    def set_enabled_with_styling(widget: QWidget, enabled: bool, color_scheme=None) -> None:
-        """Set widget enabled state with appropriate styling."""
-        if enabled:
-            widget.setEnabled(True)
-            if isinstance(widget, (QLineEdit, QTextEdit)):
-                widget.setReadOnly(False)
-                widget.setStyleSheet("")
-            elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
-                widget.setReadOnly(False)
-                widget.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
-                widget.setStyleSheet("")
-            elif isinstance(widget, QCheckBox):
-                widget.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
-                widget.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        else:
-            if color_scheme:
-                WidgetService.make_readonly(widget, color_scheme)
-            else:
-                widget.setEnabled(False)
-
-    @staticmethod
-    def clear_stylesheet(widget: QWidget) -> None:
-        """Clear widget's stylesheet."""
-        widget.setStyleSheet("")
-
-    @staticmethod
-    def apply_error_styling(widget: QWidget, color_scheme) -> None:
-        """Apply error styling to a widget."""
-        error_color = color_scheme.to_hex(color_scheme.status_error)
-        widget.setStyleSheet(f"border: 2px solid {error_color};")
-
-    @staticmethod
-    def remove_error_styling(widget: QWidget) -> None:
-        """Remove error styling from a widget."""
-        WidgetService.clear_stylesheet(widget)
+        _apply_readonly(widget, color_scheme)
 
     # ========== WIDGET VALUE UPDATES (from WidgetUpdateService) ==========
 

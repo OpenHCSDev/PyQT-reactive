@@ -240,7 +240,6 @@ class AbstractTableBrowser(QWidget, Generic[T]):
             parent=self
         )
         self._applying_column_presentation = False
-        self.column_presentation.changed.connect(self._apply_column_presentation)
 
         # Data storage
         self.all_items: dict[str, T] = {}
@@ -254,6 +253,7 @@ class AbstractTableBrowser(QWidget, Generic[T]):
 
         # Create UI components
         self._setup_ui()
+        self.column_presentation.changed.connect(self._apply_column_presentation)
         self._setup_connections()
 
     def _setup_ui(self):
@@ -389,8 +389,6 @@ class AbstractTableBrowser(QWidget, Generic[T]):
 
     def _apply_column_presentation(self) -> None:
         """Project the shared column order and visibility onto the header."""
-        if not hasattr(self, "table_widget"):
-            return
         columns = self.column_presentation.columns
         if self.table_widget.columnCount() != len(columns):
             return

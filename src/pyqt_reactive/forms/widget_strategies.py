@@ -89,6 +89,9 @@ TEXT_CHANGE_COMMIT_DEBOUNCE_MS = 120
 class NoneAwareTextValueMixin:
     """Shared text assignment for widgets that encode None as empty text."""
 
+    def get_value(self) -> ParameterValue | None:
+        raise NotImplementedError
+
     def set_value(self, value: ParameterValue | None) -> None:
         if value is None:
             text_value = ""
@@ -99,6 +102,13 @@ class NoneAwareTextValueMixin:
     def connect_change_signal(self, callback: ParameterSignalCallback) -> None:
         """Implement ChangeSignalEmitter ABC."""
         self.connect_debounced_text_signal(callback, self.get_value)
+
+    def _current_text_is_committable(self) -> bool:
+        try:
+            self.get_value()
+        except ValueError:
+            return False
+        return True
 
     def disconnect_change_signal(self, callback: ParameterSignalCallback) -> None:
         """Implement ChangeSignalEmitter ABC."""
@@ -260,13 +270,6 @@ class TypedLiteralContainerEdit(
             self._parse_current_text,
             is_committable=self._current_text_is_committable,
         )
-
-    def _current_text_is_committable(self) -> bool:
-        try:
-            self._parse_current_text()
-        except ValueError:
-            return False
-        return True
 
     def _parse_current_text(self) -> ParameterValue | None:
         return self._parse_text(self.text())
@@ -442,13 +445,6 @@ class TypedLiteralUnionEdit(
             self.get_value,
             is_committable=self._current_text_is_committable,
         )
-
-    def _current_text_is_committable(self) -> bool:
-        try:
-            self.get_value()
-        except ValueError:
-            return False
-        return True
 
     def _parse_text(self, text: str) -> ParameterValue | None:
         text = text.strip()

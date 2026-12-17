@@ -16,7 +16,7 @@ from pyqt_reactive.widgets.shared.list_item_delegate import (
     PreviewWrapMode,
 )
 from pyqt_reactive.widgets.shared.list_item_text_rendering import (
-    StyledTextRenderer,
+    prepare_styled_text,
     TextPaintContext,
 )
 from pyqt_reactive.widgets.shared.styled_text_layout import Segment, StyledTextLayout
@@ -160,7 +160,7 @@ def test_shared_layout_preserves_unicode_field_styles_and_entire_text(qapp):
         config_segments=[Segment("path=" + "/plate/images" * 10, "path")],
         multiline=True,
     )
-    renderer = StyledTextRenderer()
+    cache: dict = {}
     context = TextPaintContext(
         {"name", "path"},
         {"percentile"},
@@ -168,9 +168,9 @@ def test_shared_layout_preserves_unicode_field_styles_and_entire_text(qapp):
         QColor("white"),
         QColor("gray"),
     )
-    compact = renderer.prepare(layout, context)
-    wrapped = renderer.prepare(layout, context, 130)
-    assert wrapped is renderer.prepare(layout, context, 130)
+    compact = prepare_styled_text(layout, context)
+    wrapped = prepare_styled_text(layout, context, 130)
+    assert wrapped is prepare_styled_text(layout, context, 130)
     assert wrapped.size.height() > compact.size.height()
     assert [p.text() for p in wrapped.paragraphs] == [p.text() for p in compact.paragraphs]
     assert "*🔬 Neurons" in wrapped.paragraphs[0].text()
@@ -189,10 +189,10 @@ def test_shared_layout_preserves_unicode_field_styles_and_entire_text(qapp):
 
 
 def test_single_line_layout_does_not_measure_hidden_details(qapp):
-    renderer = StyledTextRenderer()
+    cache: dict = {}
     context = TextPaintContext(set(), set(), QFont(), QColor(), QColor())
     layout = StyledTextLayout(name=Segment("Name"), detail_line="not displayed", multiline=False)
-    prepared = renderer.prepare(layout, context)
+    prepared = prepare_styled_text(layout, context)
     assert len(prepared.paragraphs) == 1
     assert prepared.paragraphs[0].text() == "Name"
 
@@ -398,7 +398,7 @@ def test_wrapped_text_disclosure_marker_and_flash_stay_aligned_when_scrolled(
 
 
 def test_each_visual_preview_line_has_graphical_guide_and_hanging_gutter(qapp):
-    renderer = StyledTextRenderer()
+    cache: dict = {}
     context = TextPaintContext(
         {"value"}, {"value"}, QFont("Sans", 12), QColor("black"), QColor("gray")
     )
@@ -408,7 +408,7 @@ def test_each_visual_preview_line_has_graphical_guide_and_hanging_gutter(qapp):
         preview_segments=[Segment("value=" + "long/parameter/" * 15, "value")],
         multiline=True,
     )
-    prepared = renderer.prepare(layout, context, 130)
+    prepared = prepare_styled_text(layout, context, 130)
     preview = prepared.paragraphs[-1]
     assert len(prepared.line_guides) == preview.lineCount() > 3
     assert prepared.paragraphs[0].lineAt(0).x() == 0
@@ -498,8 +498,7 @@ def test_manager_rebuild_reuses_row_owned_wrap_choice(qtbot, preview_list):
     from pyqt_reactive.widgets.shared.list_item_delegate import OBJECT_STATE_PATH_ROLE
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        update_manager_list,
-    )
+)
 
     view = preview_list
     items = ["plate-one", "plate-two"]
@@ -527,7 +526,7 @@ def test_manager_rebuild_reuses_row_owned_wrap_choice(qtbot, preview_list):
         post_update=lambda: None,
         update_button_states=lambda: None,
     )
-    update_manager_list(operations)
+    operations.update()
     first, second = view.item(0), view.item(1)
     first.setData(PREVIEW_WRAP_ROLE, PreviewWrapMode.WRAPPED)
     view.setCurrentItem(first)

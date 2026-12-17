@@ -221,10 +221,7 @@ class FieldChangeDispatcher:
             self._flush_live_context()
 
     def _schedule_debounced_flush(self) -> bool:
-        try:
-            from PySide6.QtCore import QCoreApplication, QTimer
-        except Exception:
-            return False
+        from PySide6.QtCore import QCoreApplication, QTimer
         if QCoreApplication.instance() is None:
             return False
         if self._live_context_timer is None:

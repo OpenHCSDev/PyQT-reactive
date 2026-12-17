@@ -48,8 +48,6 @@ from formbridge.managers.preview_formatting import ManagerPreviewFieldFormatter
 from formbridge.managers.state_binding import ManagerStateBinding
 from pyqt_reactive.widgets.shared.manager_list_updater import (
     ManagerListUpdateOperations,
-    refresh_manager_list_scopes,
-    update_manager_list,
 )
 from formbridge.managers.time_travel_binding import ManagerTimeTravelBinding
 from formbridge.managers.action_controller import (
@@ -68,10 +66,7 @@ from formbridge.managers.selection_controller import (
     SelectionPayloadProjection,
 )
 from pyqt_reactive.widgets.shared.manager_list_visual_state import ManagerListVisualState
-from pyqt_reactive.widgets.shared.manager_item_display_builder import (
-    ListItemFormat,
-    _ManagerItemDisplayBuilder,
-)
+from pyqt_reactive.widgets.shared.manager_item_display_builder import ListItemFormat
 from formbridge.managers.reorder_controller import (
     ManagerReorderController,
     ManagerReorderOperations,
@@ -86,6 +81,15 @@ from formbridge.strategies.status_presentation import (
     StatusPresentationInput,
 )
 from PySide6.QtWidgets import QLabel
+from objectstate.lazy_factory import ALWAYS_VIEWABLE_FIELDS_REGISTRY
+from python_introspect import Enableable
+from objectstate import ObjectState
+from formbridge.strategies.preview_formatting import PreviewSegment
+from pyqt_reactive.widgets.shared.list_item_delegate import Segment
+from pyqt_reactive.widgets.shared.list_item_delegate import StyledTextLayout
+from formbridge.utils.preview_formatters import canonical_declaration_mro
+from dataclasses import is_dataclass
+from python_introspect import is_enableable
 
 # Backwards compat alias
 class QtManagerListSurface(ManagerListSurface):
@@ -413,12 +417,9 @@ class AbstractManagerWidget(
             config = self.PREVIEW_FORMATTING_CONFIG
         self._preview_formatter = ObjectStatePreviewFormattingService(config)
         self._preview_field_formatter = ManagerPreviewFieldFormatter()
-        self._item_display_builder = _ManagerItemDisplayBuilder(
-            preview_formatter=self._preview_formatter,
-            field_formatter=self._preview_field_formatter.format_field,
-            signature_diff_fields=self._list_visual_state.signature_diff_fields,
-            scope_for_item=self._item_access.scope_for_item,
-        )
+        self._field_formatter = self._preview_field_formatter.format_field
+        self._signature_diff_fields = self._list_visual_state.signature_diff_fields
+        self._scope_for_item = self._item_access.scope_for_item
         self._time_travel_binding = ManagerTimeTravelBinding(self, self._item_access)
         self._action_controller = ManagerActionController()
         self._selection_controller = ManagerSelectionController()
@@ -705,7 +706,7 @@ class AbstractManagerWidget(
         4. Post-update hook (auto-select first if needed)
         5. Update button states
         """
-        update_manager_list(self._list_update_operations())
+        self._list_update_operations().update()
 
     def queue_list_scope_visual_update(
         self,
@@ -731,8 +732,7 @@ class AbstractManagerWidget(
         }
         scope_ids = set(changed_paths_by_scope)
         self._pending_list_visual_scope_ids.clear()
-        refreshed = refresh_manager_list_scopes(
-            self._list_update_operations(),
+        refreshed = self._list_update_operations().refresh_scopes(
             scope_ids,
             changed_paths_by_scope,
         )
@@ -811,10 +811,19 @@ class AbstractManagerWidget(
         detail_line: str = "",
     ) -> 'StyledText':
         """Build StyledText using declarative LIST_ITEM_FORMAT config."""
-        return self._item_display_builder.build_from_format(
+        item_format = self.LIST_ITEM_FORMAT
+        if item_format is None:
+            return self._item_display_builder_build_multiline(
+                item_name=item_name,
+                segments=[],
+                status_prefix=status_prefix,
+                detail_line=detail_line,
+                first_line_segments=[],
+            )
+        return self._item_display_builder_build_from_format(
             item=item,
             item_name=item_name,
-            item_format=self.LIST_ITEM_FORMAT,
+            item_format=item_format,
             status_prefix=status_prefix,
             detail_line=detail_line,
         )
@@ -1083,3 +1092,183 @@ class AbstractManagerWidget(
             self._status_scroll_position = 0
 
         scrollbar.setValue(int(self._status_scroll_position))
+
+    def _item_display_builder_build_from_format(
+        self,
+        *,
+        item: object,
+        item_name: str,
+        item_format: ListItemFormat,
+        status_prefix: str = "",
+        detail_line: str = "",
+    ) -> StyledText:
+        scope_id = self._scope_for_item(item)
+        state = ObjectStateRegistry.get_by_scope(scope_id)
+
+        first_line_segments = self._preview_formatter.collect_and_render(
+            state,
+            list(item_format.first_line),
+            item_format.formatters,
+            self._field_formatter,
+        )
+        config = self._preview_formatter.config
+        preview_paths = list(item_format.preview_line)
+        if state is not None:
+            if config.show_active_configs:
+                preview_paths.extend(self._item_display_builder_discover_always_viewable_fields(state))
+            if item_format.append_signature_diff_fields and config.show_modified_fields:
+                existing_paths = (*item_format.first_line, *preview_paths)
+                modified_paths = self._signature_diff_fields(item)
+                preview_paths.extend(
+                    path
+                    for path in state.parameters
+                    if path in modified_paths
+                    and path != "name"
+                    and not (
+                        state.has_parameter_descendants(path)
+                        and any(
+                            child != path and DottedFieldPath(path).contains_path(child)
+                            for child in (*existing_paths, *modified_paths)
+                        )
+                    )
+                    and not any(
+                        DottedFieldPath(existing).contains_path(path)
+                        for existing in existing_paths
+                    )
+                )
+            if not detail_line and item_format.detail_line_field:
+                resolved_detail = state.get_resolved_value(item_format.detail_line_field)
+                if resolved_detail is not None:
+                    detail_line = str(resolved_detail)
+        # Select paths before formatting so each field and group is rendered once.
+        preview_segments = self._preview_formatter.collect_and_render(
+            state,
+            tuple(dict.fromkeys(preview_paths)),
+            item_format.formatters,
+            self._field_formatter,
+        )
+
+        styled = self._item_display_builder_build_multiline(
+            item_name=item_name,
+            segments=preview_segments,
+            status_prefix=status_prefix,
+            detail_line=detail_line if config.show_detail_line else "",
+            first_line_segments=first_line_segments,
+        )
+        return styled
+
+    def _item_display_builder_build_multiline(
+        self,
+        *,
+        item_name: str,
+        segments: list[PreviewSegment],
+        status_prefix: str = "",
+        detail_line: str = "",
+        first_line_segments: list[PreviewSegment],
+    ) -> StyledText:
+        layout = StyledTextLayout(
+            name=Segment(text=item_name, field_path="", asterisk_prefix=True),
+            status_prefix=status_prefix,
+            first_line_segments=self._item_display_builder_create_segments_with_grouping(
+                first_line_segments
+            ),
+            detail_line=detail_line,
+            preview_segments=self._item_display_builder_create_segments_with_grouping(
+                segments,
+                sep_before_first=" | ",
+                asterisk_prefix=True,
+            ),
+            config_segments=[],
+            multiline=True,
+        )
+        return StyledText(layout)
+
+    def _item_display_builder_discover_always_viewable_fields(
+        self,
+        state: ObjectState,
+    ) -> tuple[str, ...]:
+        always_viewable = []
+        seen = set()
+
+        def add_field_path(field_path: str) -> None:
+            if field_path in seen:
+                return
+            seen.add(field_path)
+            always_viewable.append(field_path)
+
+        container_paths = ("",) + tuple(
+            path for path in state.parameters if state.has_parameter_descendants(path)
+        )
+        for path in container_paths:
+            config_type = state.type_for_path(path)
+            if not is_dataclass(config_type):
+                continue
+
+            is_enabled = True
+            if is_enableable(config_type):
+                enabled_field = Enableable.require_parameter_name()
+                enabled_path = DottedFieldPath(path).child(enabled_field).value
+                resolved_enabled = state.get_resolved_value(enabled_path)
+                is_enabled = resolved_enabled is True
+                if is_enabled:
+                    add_field_path(enabled_path)
+                    logger.debug(
+                        "PREVIEW: Added enabled field %s for %s",
+                        enabled_path,
+                        config_type.__name__,
+                    )
+
+            registered_fields = self._item_display_builder_registered_always_viewable_fields(config_type)
+            if not registered_fields:
+                continue
+
+            if not is_enabled:
+                logger.debug(
+                    "PREVIEW: Skipping always_viewable fields for %s - enabled=%s",
+                    config_type.__name__,
+                    resolved_enabled,
+                )
+                continue
+
+            for field_name in registered_fields:
+                full_path = DottedFieldPath(path).child(field_name).value
+                add_field_path(full_path)
+                logger.debug(
+                    "PREVIEW: Added always_viewable field %s for %s",
+                    full_path,
+                    config_type.__name__,
+                )
+
+        return tuple(always_viewable)
+
+    @staticmethod
+    def _item_display_builder_registered_always_viewable_fields(config_type: object) -> tuple[str, ...] | None:
+        for declaration_type in canonical_declaration_mro(config_type):
+            registered_fields = ALWAYS_VIEWABLE_FIELDS_REGISTRY.get(declaration_type)
+            if registered_fields is not None:
+                return tuple(registered_fields)
+        return None
+
+    @staticmethod
+    def _item_display_builder_create_segments_with_grouping(
+        segments_list: list[PreviewSegment],
+        sep_before_first: str | None = None,
+        asterisk_prefix: bool = False,
+    ) -> list[Segment]:
+        result = []
+        for index, (label, path, declared_separator) in enumerate(segments_list):
+            if declared_separator is not None:
+                sep_before = declared_separator
+            elif index > 0:
+                sep_before = sep_before_first
+            else:
+                sep_before = None
+            result.append(
+                Segment(
+                    text=label,
+                    field_path=path,
+                    sep_before=sep_before,
+                    asterisk_prefix=asterisk_prefix,
+                )
+            )
+        return result

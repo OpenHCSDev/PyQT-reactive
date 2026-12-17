@@ -241,6 +241,19 @@ class EditorSection(ABC):
         layout.addLayout(row)
 
 
+    @staticmethod
+    def populate_table(
+        editor: SectionedDataclassEditor,
+        layout: QVBoxLayout,
+        columns: tuple[ColumnDef, ...],
+        rows: tuple[object, ...],
+    ) -> QTableWidget:
+        table = editor.new_table(len(rows), len(columns))
+        EditorSection.fill(table, columns, rows)
+        layout.addWidget(table)
+        return table
+
+
 @dataclass(frozen=True, kw_only=True)
 class ReadOnlyTableSection(EditorSection):
     """A table that shows records the declaring editor supplies; nothing is edited.
@@ -255,9 +268,7 @@ class ReadOnlyTableSection(EditorSection):
     def build(self, editor: SectionedDataclassEditor) -> RenderedSection:
         group, layout = self.new_group()
         ChildFieldChrome.add_plain_header(layout, group, self.title)
-        table = editor.new_table(len(self.rows), len(self.columns))
-        self.fill(table, self.columns, self.rows)
-        layout.addWidget(table)
+        self.populate_table(editor, layout, self.columns, self.rows)
         return RenderedSection(group)
 
 
@@ -299,9 +310,7 @@ class TupleSummarySection(FieldSection):
 
     def build(self, editor: SectionedDataclassEditor) -> RenderedFieldSection:
         group, layout = self.field_group(editor)
-        table = editor.new_table(len(self.rows), len(self.columns))
-        self.fill(table, self.columns, self.rows)
-        layout.addWidget(table)
+        table = self.populate_table(editor, layout, self.columns, self.rows)
         self.button_row(layout, *self.actions)
         return RenderedFieldSection(group=group, section=self, table=table)
 

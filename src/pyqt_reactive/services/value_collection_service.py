@@ -18,7 +18,7 @@ from dataclasses import fields as dataclass_fields
 import logging
 
 from formbridge.forms.parameter_info_types import DirectDataclassInfo, OptionalDataclassInfo, ParameterInfo
-from .widget_service import WidgetService
+from pyqt_reactive.services.widget_service import WidgetService
 
 logger = logging.getLogger(__name__)
 
@@ -110,13 +110,6 @@ class ValueCollectionService:
 
         return param_type(**nested_values)
     
-    # ========== DATACLASS RECONSTRUCTION (from DataclassReconstructionUtils) ==========
-
-    @staticmethod
-    def reconstruct_nested_dataclasses(live_values: dict) -> dict:
-        """Return live values unchanged."""
-        return dict(live_values) if live_values else {}
-
     # ========== DATACLASS UNPACKING (from DataclassUnpacker) ==========
 
     @staticmethod

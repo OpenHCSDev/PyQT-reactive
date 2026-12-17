@@ -38,10 +38,10 @@ from pyqt_reactive.widgets.shared.scope_visual_config import (
     get_scope_visual_config,
 )
 from pyqt_reactive.widgets.shared.list_item_text_rendering import (
-    StyledTextRenderer,
     PreparedTextLayout,
-    TextMetricCache,
+    PreparedTextLayout,
     TextPaintContext,
+    prepare_styled_text,
 )
 from pyqt_reactive.widgets.shared.styled_text_layout import (
     Segment,
@@ -216,8 +216,7 @@ class MultilinePreviewItemDelegate(QStyledItemDelegate):
         self._preview_color = preview_color
         self._selected_text_color = selected_text_color
         self._manager = manager
-        self._text_metric_cache = TextMetricCache()
-        self._text_renderer = StyledTextRenderer(self._text_metric_cache)
+        self._text_metric_cache: dict[tuple, PreparedTextLayout] = {}
         self._pressed_disclosure = QPersistentModelIndex()
         parent.viewport().installEventFilter(self)
         # The view's own font, palette, style and enabled changes drop the kept rows
@@ -740,7 +739,7 @@ class MultilinePreviewItemDelegate(QStyledItemDelegate):
         font.setStrikeOut(bool(index.data(Qt.ItemDataRole.UserRole + 1)))
         font.setUnderline(False)
         layout = index.data(LAYOUT_ROLE)
-        return self._text_renderer.prepare(
+        return prepare_styled_text(
             layout if isinstance(layout, StyledTextLayout) else opt.text,
             TextPaintContext(
                 dirty_fields=index.data(DIRTY_FIELDS_ROLE) or set(),
@@ -750,6 +749,7 @@ class MultilinePreviewItemDelegate(QStyledItemDelegate):
                 preview_color=self.selected_text_color if selected else self.preview_color,
             ),
             width,
+            cache=self._text_metric_cache,
         )
 
     def sizeHint(self, option: QStyleOptionViewItem, index: QModelIndex) -> QSize:  # noqa: N802

@@ -442,30 +442,3 @@ class ColorScheme:
             if isinstance(color_value, tuple) and len(color_value) >= 3:
                 color_dict[field_name] = color_value
         return color_dict
-
-    def save_to_json(self, config_path: str) -> bool:
-        """
-        Save color scheme to JSON configuration file.
-
-        Args:
-            config_path: Path to save JSON config file
-
-        Returns:
-            bool: True if save successful, False otherwise
-        """
-        try:
-            import json
-            color_dict = self.get_color_dict()
-
-            # Convert tuples to lists for JSON serialization
-            json_dict = {k: list(v) for k, v in color_dict.items()}
-
-            with open(config_path, 'w') as f:
-                json.dump(json_dict, f, indent=2, sort_keys=True)
-
-            logger.info(f"Color scheme saved to {config_path}")
-            return True
-
-        except Exception as e:
-            logger.error(f"Failed to save color scheme to {config_path}: {e}")
-            return False
