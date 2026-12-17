@@ -8,7 +8,7 @@ and enableable support.
 
 from abc import ABC, abstractmethod
 import logging
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, Callable, Optional, Tuple, List
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, Callable, Optional, Tuple
 
 from PySide6.QtWidgets import (
     QWidget,
@@ -26,9 +26,6 @@ from python_introspect import Enableable, SignatureAnalyzer, is_enableable
 # Import PySide6 help components (using same pattern as Textual TUI)
 from pyqt_reactive.theming import ColorScheme
 from pyqt_reactive.widgets.shared.clickable_help_components import GroupBoxWithHelp
-from pyqt_reactive.widgets.shared.reflowing_vertical_scroll_area import (
-    ReflowingVerticalScrollArea,
-)
 from pyqt_reactive.forms.parameter_form_manager import ParameterFormManager
 from formbridge.forms.layout_constants import CURRENT_LAYOUT
 from formbridge.forms.parameter_value_contracts import ParameterValue
@@ -320,21 +317,7 @@ class FunctionPaneWidget(GroupBoxWithHelp):
 
     def _add_control_buttons_to_title(self):
         """Add control buttons (move, add, delete, reset) to the title area."""
-        button_style = f"""
-            QPushButton {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.button_normal_bg)};
-                border: none;
-                border-radius: 3px;
-                padding: 2px 6px;
-                font-size: 11px;
-            }}
-            QPushButton:hover {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.button_hover_bg)};
-            }}
-            QPushButton:pressed {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.button_pressed_bg)};
-            }}
-        """
+        button_style = self.color_scheme.styles.generate_compact_button_style()
 
         for command in FunctionPaneButtonCommand.ordered():
             button = QPushButton(command.label)
@@ -526,10 +509,7 @@ class FunctionPaneWidget(GroupBoxWithHelp):
             func_state.on_resolved_changed(forward_to_step)
 
             def cleanup_forward(*_args) -> None:
-                try:
-                    func_state.off_resolved_changed(forward_to_step)
-                except Exception:
-                    pass
+                func_state.off_resolved_changed(forward_to_step)
 
             self.destroyed.connect(cleanup_forward)
             logger.info(
@@ -545,17 +525,6 @@ class FunctionPaneWidget(GroupBoxWithHelp):
         layout.addWidget(self.form_manager)
 
         return container
-
-    def cleanup_object_state(self) -> None:
-        """Unregister ObjectState on widget destruction."""
-        try:
-            from objectstate import ObjectStateRegistry
-
-            if self._func_state is not None:
-                ObjectStateRegistry.unregister(self._func_state)
-                self._func_state = None
-        except ImportError:
-            raise
 
     def setup_connections(self):
         """Setup signal/slot connections."""
@@ -647,122 +616,3 @@ class FunctionPaneWidget(GroupBoxWithHelp):
         if self._flash_key == "":
             raise RuntimeError("Function pane flash key was not registered")
         self.queue_flash_local(self._flash_key)
-
-
-class FunctionListWidget(QWidget):
-    """
-    PySide6 Function List Widget.
-
-    Container for multiple FunctionPaneWidgets with list management.
-    """
-
-    # Signals
-    functions_changed = Signal(list)  # List of function items
-
-    def __init__(self, service_adapter, color_scheme: Optional[ColorScheme] = None, parent=None):
-        """
-        Initialize the function list widget.
-
-        Args:
-            service_adapter: PyQt service adapter
-            parent: Parent widget
-        """
-        super().__init__(parent)
-
-        # Initialize color scheme
-        self.color_scheme = color_scheme or ColorScheme()
-
-        self.service_adapter = service_adapter
-        self.functions: List[Tuple[Callable, Dict]] = []
-        self.function_panes: List[FunctionPaneWidget] = []
-
-        # Setup UI
-        self.setup_ui()
-
-    def setup_ui(self):
-        """Setup the user interface."""
-        layout = QVBoxLayout(self)
-
-        # Scroll area for function panes
-        scroll_area = ReflowingVerticalScrollArea()
-
-        # Container widget for function panes
-        self.container_widget = QWidget()
-        self.container_layout = QVBoxLayout(self.container_widget)
-        self.container_layout.setSpacing(5)
-
-        scroll_area.setWidget(self.container_widget)
-        layout.addWidget(scroll_area)
-
-        # Add function button
-        add_button = QPushButton("Add Function")
-        add_button.setFixedHeight(CURRENT_LAYOUT.button_height)
-        add_button.clicked.connect(lambda: self.add_function_at_index(len(self.functions)))
-        layout.addWidget(add_button)
-
-    def update_function_list(self):
-        """Update the function list display."""
-        # Clear existing panes - CRITICAL: Manually unregister form managers BEFORE deleteLater()
-        # This prevents RuntimeError when new widgets try to connect to deleted managers
-        for pane in self.function_panes:
-            # Unregister ObjectState
-            pane.cleanup_object_state()
-            # Dispose the form manager before scheduling deletion.
-            if pane.form_manager is not None:
-                pane.form_manager.dispose()
-            pane.deleteLater()  # Schedule for deletion - triggers destroyed signal
-        self.function_panes.clear()
-
-        # Create new panes
-        for i, func_item in enumerate(self.functions):
-            pane = FunctionPaneWidget(
-                func_item, i, self.service_adapter, color_scheme=self.color_scheme
-            )
-
-            # Connect signals
-            pane.parameter_changed.connect(
-                self.on_parameter_changed, type=Qt.ConnectionType.DirectConnection
-            )
-            pane.add_function.connect(self.add_function_at_index)
-            pane.remove_function.connect(self.remove_function_at_index)
-            pane.move_function.connect(self.move_function)
-
-            self.function_panes.append(pane)
-            self.container_layout.addWidget(pane)
-
-        self.container_layout.addStretch()
-
-    def add_function_at_index(self, index: int):
-        """Add function at specific index."""
-        # Placeholder function
-        new_func_item = (lambda x: x, {})
-        self.functions.insert(index, new_func_item)
-        self.update_function_list()
-        self.functions_changed.emit(self.functions)
-
-    def remove_function_at_index(self, index: int):
-        """Remove function at specific index."""
-        if 0 <= index < len(self.functions):
-            self.functions.pop(index)
-            self.update_function_list()
-            self.functions_changed.emit(self.functions)
-
-    def move_function(self, index: int, direction: int):
-        """Move function up or down."""
-        new_index = index + direction
-        if 0 <= new_index < len(self.functions):
-            self.functions[index], self.functions[new_index] = (
-                self.functions[new_index],
-                self.functions[index],
-            )
-            self.update_function_list()
-            self.functions_changed.emit(self.functions)
-
-    def on_parameter_changed(self, index: int, param_name: str, value: Any):
-        """Handle parameter changes."""
-        if 0 <= index < len(self.functions):
-            func, kwargs = self.functions[index]
-            new_kwargs = kwargs.copy()
-            new_kwargs[param_name] = value
-            self.functions[index] = (func, new_kwargs)
-            self.functions_changed.emit(self.functions)

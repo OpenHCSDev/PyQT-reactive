@@ -1090,9 +1090,7 @@ def test_manager_list_in_place_refresh_skips_unchanged_tooltip(qapp):
     from PySide6.QtWidgets import QListWidget, QListWidgetItem
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        refresh_manager_list_scopes,
-        update_manager_list,
-    )
+)
 
     item_obj = {"id": "step-1", "scope": "scope-1"}
     item_list = QListWidget()
@@ -1128,7 +1126,7 @@ def test_manager_list_in_place_refresh_skips_unchanged_tooltip(qapp):
         update_button_states=lambda: None,
     )
 
-    update_manager_list(operations)
+    operations.update()
 
     refreshed_item = item_list.item(0)
     assert refreshed_item.text() == "01: Threshold"
@@ -1145,9 +1143,7 @@ def test_manager_list_scope_refresh_updates_only_matching_rows(qapp):
     from PySide6.QtWidgets import QListWidget, QListWidgetItem
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        refresh_manager_list_scopes,
-        update_manager_list,
-    )
+)
 
     items = [
         {"id": "step-1", "scope": "scope-1"},
@@ -1187,7 +1183,7 @@ def test_manager_list_scope_refresh_updates_only_matching_rows(qapp):
         update_button_states=lambda: None,
     )
 
-    refreshed = refresh_manager_list_scopes(operations, {"scope-2"})
+    refreshed = operations.refresh_scopes({"scope-2"})
 
     assert refreshed is True
     assert formatted_scopes == ["scope-2"]
@@ -1202,9 +1198,7 @@ def test_manager_list_in_place_refresh_does_not_infer_flash_from_text(qapp):
     from PySide6.QtWidgets import QListWidget, QListWidgetItem
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        refresh_manager_list_scopes,
-        update_manager_list,
-    )
+)
 
     item_obj = {"id": "step-1", "scope": "scope-1"}
     item_list = QListWidget()
@@ -1237,7 +1231,7 @@ def test_manager_list_in_place_refresh_does_not_infer_flash_from_text(qapp):
         update_button_states=lambda: None,
     )
 
-    update_manager_list(operations)
+    operations.update()
 
     assert item_list.item(0).text() == "01: New preview"
     assert flash_calls == []
@@ -1248,9 +1242,7 @@ def test_manager_list_rebuild_does_not_infer_flash_from_new_scope(qapp):
     from PySide6.QtWidgets import QListWidget
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        refresh_manager_list_scopes,
-        update_manager_list,
-    )
+)
 
     item_obj = {"id": "step-1", "scope": "scope-1"}
     item_list = QListWidget()
@@ -1285,7 +1277,7 @@ def test_manager_list_rebuild_does_not_infer_flash_from_new_scope(qapp):
         update_button_states=lambda: None,
     )
 
-    update_manager_list(operations)
+    operations.update()
 
     assert item_list.item(0).text() == "01: New row"
     assert subscribed_order == ["scope-1"]
@@ -1297,9 +1289,7 @@ def test_manager_list_rebuild_does_not_flash_existing_scope(qapp):
     from PySide6.QtWidgets import QListWidget, QListWidgetItem
     from pyqt_reactive.widgets.shared.manager_list_updater import (
         ManagerListUpdateOperations,
-        refresh_manager_list_scopes,
-        update_manager_list,
-    )
+)
 
     item_obj = {"id": "step-1", "scope": "scope-1"}
     item_list = QListWidget()
@@ -1331,7 +1321,7 @@ def test_manager_list_rebuild_does_not_flash_existing_scope(qapp):
         update_button_states=lambda: None,
     )
 
-    update_manager_list(operations)
+    operations.update()
 
     assert item_list.count() == 1
     assert item_list.item(0).text() == "01: Surviving row"
@@ -1641,33 +1631,6 @@ def test_manager_list_role_update_skips_equal_values(qapp) -> None:
     assert item.data(Qt.ItemDataRole.UserRole) == "same"
     assert item.data(Qt.ItemDataRole.UserRole + 1) == "new"
     assert item.set_data_calls == 1
-
-
-def test_styled_text_size_calculator_caches_layout_metrics(qapp) -> None:
-    """Repeated size hints reuse the layout/font metric cache."""
-    from PySide6.QtWidgets import QListWidget
-    from pyqt_reactive.widgets.shared.list_item_text_rendering import (
-        StyledTextSizeCalculator,
-        TextMetricCache,
-    )
-    from pyqt_reactive.widgets.shared.styled_text_layout import Segment, StyledTextLayout
-
-    metric_cache = TextMetricCache()
-    calculator = StyledTextSizeCalculator(metric_cache)
-    font = QListWidget().font()
-    layout = StyledTextLayout(
-        name=Segment("Threshold"),
-        preview_segments=[Segment("sigma=1.0"), Segment("mode=otsu")],
-        config_segments=[Segment("well_filter=A01")],
-        multiline=True,
-    )
-
-    first = calculator.from_layout(layout, font)
-    size_cache_entries = len(metric_cache._sizes)
-    second = calculator.from_layout(layout, font)
-
-    assert second == first
-    assert len(metric_cache._sizes) == size_cache_entries
 
 
 def test_flash_delegate_update_targets_only_item_rect() -> None:

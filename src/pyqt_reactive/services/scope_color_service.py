@@ -6,7 +6,6 @@ import logging
 
 from formbridge.theming.scope_color_strategy import (
     ScopeColorStrategy,
-    ManualColorStrategy,
     ColorStrategyType,
 )
 from objectstate import ScopeKey
@@ -43,15 +42,6 @@ class ScopeColorService(QObject):
     @property
     def active_strategy(self) -> ScopeColorStrategy:
         return self._strategies[self._active_strategy_type]
-
-    def _manual_strategy(self) -> ManualColorStrategy:
-        manual = self._strategies[ColorStrategyType.MANUAL]
-        if not isinstance(manual, ManualColorStrategy):
-            raise TypeError(
-                "Manual scope color strategy must be ManualColorStrategy, "
-                f"got {type(manual).__name__}."
-            )
-        return manual
 
     def get_color_scheme(
         self, scope_id: Optional[str], step_index: Optional[int] = None
@@ -126,25 +116,6 @@ class ScopeColorService(QObject):
         # Always return a QColor. If no scheme exists, fall back to neutral scheme.
         scheme = self.get_color_scheme(scope_id, step_index=step_index)
         return scheme.accent_qcolor()
-
-    def _invalidate(self, scope_id: str) -> None:
-        keys_to_remove = [
-            key
-            for key in self._scheme_cache
-            if self._cache_key_matches_scope(key, scope_id)
-        ]
-        for key in keys_to_remove:
-            self._scheme_cache.pop(key, None)
-        self.color_changed.emit(scope_id)
-
-    @staticmethod
-    def _cache_key_matches_scope(cache_key, scope_id: str) -> bool:
-        cached_scope = cache_key[0] if isinstance(cache_key, tuple) else cache_key
-        return cached_scope == scope_id or (
-            scope_id != ""
-            and isinstance(cached_scope, str)
-            and ScopeKey(scope_id).contains(cached_scope)
-        )
 
     def _invalidate_all(self) -> None:
         self._scheme_cache.clear()

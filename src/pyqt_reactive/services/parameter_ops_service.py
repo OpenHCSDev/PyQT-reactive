@@ -19,7 +19,7 @@ from functools import singledispatchmethod
 
 from formbridge.core.performance_monitor import get_monitor, timer
 from formbridge.forms.parameter_info_types import (
-    DirectDataclassInfo, InlineDataclassWidgetInfo, OptionalDataclassInfo, ParameterInfo,
+    DirectDataclassInfo, OptionalDataclassInfo, ParameterInfo,
 )
 
 logger = logging.getLogger(__name__)
@@ -47,24 +47,6 @@ class ParameterOpsService:
         from pyqt_reactive.forms.widget_operations import WidgetOperations
         self.widget_ops = WidgetOperations
 
-    @staticmethod
-    def _get_effective_context_obj(manager):
-        """
-        Get the context object to use when building the context stack.
-
-        Falls back to the parent manager's object_instance when this manager
-        has no explicit context_obj so nested configs still see their parent
-        layer for sibling inheritance.
-        """
-        if manager.context_obj is not None:
-            return manager.context_obj
-
-        parent = manager._parent_manager
-        if parent is not None:
-            return parent.object_instance
-
-        return None
-
     # ========== PARAMETER RESET (from ParameterResetService) ==========
 
     def reset_parameter(self, manager, param_name: str) -> None:
@@ -90,7 +72,7 @@ class ParameterOpsService:
                         widget, reset_value, param_name, skip_context_behavior=False, manager=manager
                     )
             # Emit event for consistency
-            from .field_change_dispatcher import FieldChangeDispatcher, FieldChangeEvent
+            from pyqt_reactive.services.field_change_dispatcher import FieldChangeDispatcher, FieldChangeEvent
             event = FieldChangeEvent(param_name, reset_value, manager, is_reset=True)
             FieldChangeDispatcher.instance().dispatch(event)
             return
@@ -112,7 +94,7 @@ class ParameterOpsService:
 
         if param_name in manager.widgets:
             container = manager.widgets[param_name]
-            from .widget_service import WidgetService
+            from pyqt_reactive.services.widget_service import WidgetService
             from pyqt_reactive.services.signal_service import block_signals
 
             checkbox = WidgetService.find_optional_checkbox(manager, param_name)
@@ -141,15 +123,6 @@ class ParameterOpsService:
         nested_manager = manager.nested_managers.get(param_name)
         if nested_manager:
             nested_manager.reset_all_parameters()
-
-    @_reset.register(InlineDataclassWidgetInfo)
-    def _reset_inline(
-        self,
-        info: InlineDataclassWidgetInfo,
-        manager,
-    ) -> None:
-        """Reset inline dataclass value widget to its signature default."""
-        self._reset_value_widget_parameter(info.name, manager)
 
     def _reset_value_widget_parameter(self, param_name: str, manager) -> None:
         """Reset a parameter whose form widget owns its value directly."""

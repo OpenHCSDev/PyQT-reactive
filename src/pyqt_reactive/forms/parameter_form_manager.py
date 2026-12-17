@@ -335,19 +335,15 @@ class ParameterFormManager(
         # presentation when a top-level window renders that state in another scope.
         visual_scope_id = config.scope_id if config.scope_id is not None else state.scope_id
         if config.show_scope_border and config.scope_accent_color is None and visual_scope_id is not None:
-            try:
-                from pyqt_reactive.services.scope_color_service import ScopeColorService
+            from pyqt_reactive.services.scope_color_service import ScopeColorService
 
-                svc = ScopeColorService.instance()
-                accent = svc.get_accent_color(
-                    visual_scope_id,
-                    step_index=config.scope_step_index,
-                )
-                if accent is not None:
-                    config.scope_accent_color = accent
-            except Exception:
-                # Be conservative: if service lookup fails, fall back to None
-                pass
+            svc = ScopeColorService.instance()
+            accent = svc.get_accent_color(
+                visual_scope_id,
+                step_index=config.scope_step_index,
+            )
+            if accent is not None:
+                config.scope_accent_color = accent
 
         # Store field_id EARLY - needed for target_obj navigation
         self.field_id = config.field_id

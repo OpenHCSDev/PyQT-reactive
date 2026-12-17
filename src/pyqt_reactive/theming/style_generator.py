@@ -8,6 +8,7 @@ semantic color scheme references.
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum
 
 from PySide6.QtGui import QColor
@@ -15,7 +16,7 @@ from PySide6.QtGui import QColor
 from formbridge.forms import layout_constants
 
 from pyqt_reactive.theming.accent_chrome import AccentChromeColors
-from .color_scheme import ColorScheme
+from pyqt_reactive.theming.color_scheme import ColorScheme
 
 logger = logging.getLogger(__name__)
 
@@ -39,21 +40,71 @@ class StatusColorRole(Enum):
     INFO = ("info", lambda color_scheme: color_scheme.status_info)
     UNKNOWN = ("unknown", lambda color_scheme: color_scheme.text_secondary)
 
-    @classmethod
-    def from_name(cls, status_type: str) -> "StatusColorRole":
-        try:
-            return cls(status_type)
-        except ValueError as exc:
-            available = ", ".join(role.value for role in cls)
-            raise KeyError(
-                f"Unknown status color role {status_type!r}; "
-                f"available roles: {available}."
-            ) from exc
-
     def color_hex(self, color_scheme: ColorScheme) -> str:
         """Resolve this role through its member-owned color selection leaf."""
 
         return color_scheme.to_hex(self._color_resolver(color_scheme))
+
+
+@dataclass(frozen=True, slots=True)
+class PushButtonStyleSpec:
+    """Visual token spec for a themed QPushButton stylesheet."""
+
+    bg: str | None = None
+    text: str | None = None
+    hover: str | None = None
+    border: str = "none"
+    border_radius: int | None = None
+    padding: str | None = None
+    font_size: str | None = None
+    font_weight: str | None = None
+    pressed: str | None = None
+    include_disabled: bool = False
+    disabled_border: str | None = None
+
+    def render(self, color_scheme: ColorScheme) -> str:
+        """Render this button spec against ``color_scheme``."""
+        layout = layout_constants.CURRENT_LAYOUT
+        bg_val = color_scheme.to_hex(color_scheme.button_normal_bg) if self.bg is None else self.bg
+        text_val = color_scheme.to_hex(color_scheme.button_text) if self.text is None else self.text
+        hover_val = color_scheme.to_hex(color_scheme.button_hover_bg) if self.hover is None else self.hover
+        radius = layout.widget_corner_radius if self.border_radius is None else self.border_radius
+        pad = f"{layout.widget_padding}px" if self.padding is None else self.padding
+        extras = ""
+        if self.font_size:
+            extras += f"\n                font-size: {self.font_size};"
+        if self.font_weight:
+            extras += f"\n                font-weight: {self.font_weight};"
+        parts = [
+            f"""
+            QPushButton {{
+                background-color: {bg_val};
+                color: {text_val};
+                border: {self.border};
+                border-radius: {radius}px;
+                padding: {pad};{extras}
+            }}
+            QPushButton:hover {{
+                background-color: {hover_val};
+            }}"""
+        ]
+        if self.pressed is not None:
+            parts.append(
+                f"""
+            QPushButton:pressed {{
+                background-color: {self.pressed};
+            }}"""
+            )
+        if self.include_disabled:
+            border_line = f"\n                border: {self.disabled_border};" if self.disabled_border else ""
+            parts.append(
+                f"""
+            QPushButton:disabled {{
+                background-color: {color_scheme.to_hex(color_scheme.button_disabled_bg)};
+                color: {color_scheme.to_hex(color_scheme.button_disabled_text)};{border_line}
+            }}"""
+            )
+        return "".join(parts)
 
 
 class StyleSheetGenerator:
@@ -230,6 +281,16 @@ class StyleSheetGenerator:
             + self.generate_button_style()
         )
 
+    def _combobox_dropdown_qss(self) -> str:
+        cs = self.color_scheme
+        return f"""
+            QComboBox QAbstractItemView {{
+                background-color: {cs.to_hex(cs.input_bg)};
+                color: {cs.to_hex(cs.input_text)};
+                selection-background-color: {cs.to_hex(cs.selection_bg)};
+                selection-color: {cs.to_hex(cs.selection_text)};
+            }}"""
+
     def generate_native_form_control_color_style(self) -> str:
         """Color OS-sensitive form controls without changing their geometry."""
 
@@ -243,13 +304,7 @@ class StyleSheetGenerator:
             QComboBox {{
                 background-color: {cs.to_hex(cs.input_bg)};
                 color: {cs.to_hex(cs.input_text)};
-            }}
-            QComboBox QAbstractItemView {{
-                background-color: {cs.to_hex(cs.input_bg)};
-                color: {cs.to_hex(cs.input_text)};
-                selection-background-color: {cs.to_hex(cs.selection_bg)};
-                selection-color: {cs.to_hex(cs.selection_text)};
-            }}
+            }}{self._combobox_dropdown_qss()}
             QProgressBar {{
                 background-color: {cs.to_hex(cs.progress_bg)};
                 color: {cs.to_hex(cs.text_primary)};
@@ -349,58 +404,60 @@ class StyleSheetGenerator:
             }}
         """
     
+    def generate_push_button_style(self, spec: PushButtonStyleSpec) -> str:
+        """Generate a themed QPushButton stylesheet from a PushButtonStyleSpec."""
+        return spec.render(self.color_scheme)
+
+    def generate_compact_button_style(self) -> str:
+        """Generate QStyleSheet for compact title/reset buttons."""
+        return PushButtonStyleSpec(
+            border_radius=3,
+            padding="2px 6px",
+            font_size="11px",
+            pressed=self.color_scheme.to_hex(self.color_scheme.button_pressed_bg),
+        ).render(self.color_scheme)
+
+    def generate_dialog_close_button_style(self) -> str:
+        """Generate QStyleSheet for dialog close buttons."""
+        return PushButtonStyleSpec(
+            border_radius=3,
+            padding="6px 12px",
+            font_weight="normal",
+            pressed=self.color_scheme.to_hex(self.color_scheme.button_pressed_bg),
+        ).render(self.color_scheme)
+
     def generate_button_style(self) -> str:
-        """
-        Generate QStyleSheet for buttons with all states.
-        
-        Returns:
-            str: Complete QStyleSheet for button styling
-        """
+        """Generate QStyleSheet for buttons with all states."""
+        cs = self.color_scheme
+        return PushButtonStyleSpec(
+            pressed=cs.to_hex(cs.button_pressed_bg),
+            include_disabled=True,
+        ).render(cs)
+
+    def _input_box_qss(self, selector: str, *, border: str, padding: str) -> str:
         cs = self.color_scheme
         layout = layout_constants.CURRENT_LAYOUT
         return f"""
-            QPushButton {{
-                background-color: {cs.to_hex(cs.button_normal_bg)};
-                color: {cs.to_hex(cs.button_text)};
-                border: none;
+            {selector} {{
+                background-color: {cs.to_hex(cs.input_bg)};
+                color: {cs.to_hex(cs.input_text)};
+                border: {border};
                 border-radius: {layout.widget_corner_radius}px;
-                padding: {layout.widget_padding}px;
-            }}
-            QPushButton:hover {{
-                background-color: {cs.to_hex(cs.button_hover_bg)};
-            }}
-            QPushButton:pressed {{
-                background-color: {cs.to_hex(cs.button_pressed_bg)};
-            }}
-            QPushButton:disabled {{
-                background-color: {cs.to_hex(cs.button_disabled_bg)};
-                color: {cs.to_hex(cs.button_disabled_text)};
-            }}
-        """
-    
+                padding: {padding};
+            }}"""
+
     def generate_combobox_style(self) -> str:
-        """
-        Generate QStyleSheet for combo boxes with dropdown styling.
-        
-        Returns:
-            str: Complete QStyleSheet for combo box styling
-        """
+        """Generate QStyleSheet for combo boxes with dropdown styling."""
         cs = self.color_scheme
         layout = layout_constants.CURRENT_LAYOUT
-        return f"""
-            QComboBox {{
-                background-color: {cs.to_hex(cs.input_bg)};
-                color: {cs.to_hex(cs.input_text)};
-                border: 1px solid {cs.to_hex(cs.input_border)};
-                border-radius: {layout.widget_corner_radius}px;
-                padding: {layout.widget_padding}px;
-            }}
-            QComboBox QAbstractItemView {{
-                background-color: {cs.to_hex(cs.input_bg)};
-                color: {cs.to_hex(cs.input_text)};
-                selection-background-color: {cs.to_hex(cs.selection_bg)};
-            }}
-        """
+        return (
+            self._input_box_qss(
+                "QComboBox",
+                border=f"1px solid {cs.to_hex(cs.input_border)}",
+                padding=f"{layout.widget_padding}px",
+            )
+            + self._combobox_dropdown_qss()
+        )
     
     def generate_progress_bar_style(self) -> str:
         """
@@ -443,38 +500,6 @@ class StyleSheetGenerator:
             }}
         """
 
-    def generate_sidebar_pane_style(self) -> str:
-        """QStyleSheet for a formbridge `SidebarPane` background: paints the scheme's
-        sidebar tone on the pane itself and its direct `QWidget` children (the content
-        and placement-control band) instead of letting the pane leak its parent's
-        colour. Mirrors Textual's `SideBar.tone = SidebarToneColour` — the same
-        declaration both backends are supposed to honour. The `#SidebarPane` object-name
-        selector is set by the pane constructor so this doesn't bleed into unrelated
-        QWidget children of the same ancestors.
-        """
-        cs = self.color_scheme
-        return f"""
-            QWidget#SidebarPane, QWidget#SidebarPane > QWidget {{
-                background-color: {cs.to_hex(cs.panel_bg)};
-                color: {cs.to_hex(cs.text_primary)};
-            }}
-        """
-
-    def generate_sidebar_bar_style(self) -> str:
-        """QStyleSheet for a formbridge `SidebarToggle`: a sliver along the pane's edge
-        that reads as a header strip against the pane's own tone. Mirrors Textual's
-        toggle-bar CSS at `widgets/side_bar.py:322` which uses `PrimaryColour` tinted
-        8% as its background; here we read the already-tinted `frame_bg`
-        (HeaderToneColour) so the two sides agree on which tone names the bar.
-        """
-        cs = self.color_scheme
-        return f"""
-            QWidget#SidebarToggle, QWidget#SidebarToggle > QWidget {{
-                background-color: {cs.to_hex(cs.frame_bg)};
-                color: {cs.to_hex(cs.text_primary)};
-            }}
-        """
-
     def generate_tab_color_style(self) -> str:
         """Color native tab controls without changing their layout geometry."""
 
@@ -498,6 +523,34 @@ class StyleSheetGenerator:
             QTabBar::tab:hover {{
                 background-color: {cs.to_hex(cs.button_hover_bg)};
             }}
+        """
+
+    def generate_action_tab_bar_style(self, accent_color: QColor | None = None) -> str:
+        """Generate QTabBar QSS for ActionTabbedWindowBody (default or scope-accented)."""
+        cs = self.color_scheme
+        height = layout_constants.CURRENT_LAYOUT.button_height
+        if accent_color is not None:
+            border = "none"
+            selected = f"background-color: {accent_color.name()}; color: white;"
+            hover_sel = "QTabBar::tab:hover:!selected"
+            hover = f"background-color: {accent_color.lighter(115).name()}; color: white;"
+        else:
+            border = f"1px solid {cs.to_hex(cs.text_primary)}"
+            selected = f"background-color: {cs.to_hex(cs.selection_bg)};"
+            hover_sel = "QTabBar::tab:hover"
+            hover = f"background-color: {cs.to_hex(cs.button_hover_bg)};"
+        return f"""
+            QTabBar::tab {{
+                background-color: {cs.to_hex(cs.input_bg)};
+                color: {cs.to_hex(cs.text_primary)};
+                padding: 0px 16px;
+                margin-right: 2px;
+                border: {border};
+                border-radius: 4px 4px 0 0;
+                height: {height}px;
+            }}
+            QTabBar::tab:selected {{ {selected} }}
+            {hover_sel} {{ {hover} }}
         """
 
     def generate_dialog_color_style(self) -> str:
@@ -633,33 +686,9 @@ class StyleSheetGenerator:
             }}
             QLabel {{
                 color: {cs.to_hex(cs.text_secondary)};
-            }}
-            QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
-                background-color: {cs.to_hex(cs.input_bg)};
-                color: {cs.to_hex(cs.input_text)};
-                border: none;
-                border-radius: {layout.widget_corner_radius}px;
-                padding: {widget_padding}px;
-            }}
+            }}{self._input_box_qss("QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox", border="none", padding=f"{widget_padding}px")}
             QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
                 border: 1px solid {cs.to_hex(cs.input_focus_border)};
-            }}
-            QPushButton {{
-                background-color: {cs.to_hex(cs.button_normal_bg)};
-                color: {cs.to_hex(cs.button_text)};
-                border: none;
-                border-radius: {layout.widget_corner_radius}px;
-                padding: {widget_padding}px;
-            }}
-            QPushButton:hover {{
-                background-color: {cs.to_hex(cs.button_hover_bg)};
-            }}
-            QPushButton:pressed {{
-                background-color: {cs.to_hex(cs.button_pressed_bg)};
-            }}
-            QPushButton:disabled {{
-                background-color: {cs.to_hex(cs.button_disabled_bg)};
-                color: {cs.to_hex(cs.button_disabled_text)};
             }}
             QCheckBox {{
                 color: {cs.to_hex(cs.text_primary)};
@@ -670,121 +699,63 @@ class StyleSheetGenerator:
                 border-radius: {layout.widget_corner_radius}px;
                 padding: 0px;
             }}
-        """
+        """ + self.generate_button_style()
 
     def generate_config_button_styles(self) -> dict[str, str]:
-        """
-        Generate individual button styles for config window buttons.
-
-        Returns:
-            dict: Dictionary with button styles for generic, reset, cancel, save
-        """
+        """Generate individual button styles for config window buttons."""
         cs = self.color_scheme
-        layout = layout_constants.CURRENT_LAYOUT
-
+        bg = cs.to_hex(cs.button_normal_bg)
+        text = cs.to_hex(cs.button_text)
+        hover = cs.to_hex(cs.button_hover_bg)
+        pressed = cs.to_hex(cs.button_pressed_bg)
+        light_border = f"1px solid {cs.to_hex(cs.border_light)}"
+        standard = self.generate_push_button_style(
+            PushButtonStyleSpec(
+                bg=bg, text=text, hover=hover, border=light_border, padding="8px",
+            )
+        )
         return {
-            "generic": f"""
-                QPushButton {{
-                    background-color: {cs.to_hex(cs.button_normal_bg)};
-                    color: {cs.to_hex(cs.button_text)};
-                    border: 1px solid {cs.to_hex(cs.border_light)};
-                    border-radius: {layout.widget_corner_radius}px;
-                    padding: 8px;
-                    font-size: 11px;
-                }}
-                QPushButton:hover {{
-                    background-color: {cs.to_hex(cs.button_hover_bg)};
-                }}
-                QPushButton:pressed {{
-                    background-color: {cs.to_hex(cs.button_pressed_bg)};
-                }}
-            """,
-            "compact": f"""
-                QPushButton {{
-                    background-color: {cs.to_hex(cs.button_normal_bg)};
-                    color: {cs.to_hex(cs.button_text)};
-                    border: none;
-                    border-radius: {layout.widget_corner_radius}px;
-                    padding: 6px 10px;
-                    font-size: 11px;
-                }}
-                QPushButton:hover {{
-                    background-color: {cs.to_hex(cs.button_hover_bg)};
-                }}
-                QPushButton:pressed {{
-                    background-color: {cs.to_hex(cs.button_pressed_bg)};
-                }}
-                QPushButton:disabled {{
-                    background-color: {cs.to_hex(cs.button_disabled_bg)};
-                    color: {cs.to_hex(cs.button_disabled_text)};
-                    border: none;
-                }}
-            """,
-            "reset": f"""
-                QPushButton {{
-                    background-color: {cs.to_hex(cs.button_normal_bg)};
-                    color: {cs.to_hex(cs.button_text)};
-                    border: 1px solid {cs.to_hex(cs.border_light)};
-                    border-radius: {layout.widget_corner_radius}px;
-                    padding: 8px;
-                }}
-                QPushButton:hover {{
-                    background-color: {cs.to_hex(cs.button_hover_bg)};
-                }}
-            """,
-            "cancel": f"""
-                QPushButton {{
-                    background-color: {cs.to_hex(cs.button_normal_bg)};
-                    color: {cs.to_hex(cs.button_text)};
-                    border: 1px solid {cs.to_hex(cs.border_light)};
-                    border-radius: {layout.widget_corner_radius}px;
-                    padding: 8px;
-                }}
-                QPushButton:hover {{
-                    background-color: {cs.to_hex(cs.button_hover_bg)};
-                }}
-            """,
-            "save": f"""
-                QPushButton {{
-                    background-color: {cs.to_hex(cs.selection_bg)};
-                    color: {cs.to_hex(cs.selection_text)};
-                    border: 1px solid {cs.to_hex(cs.selection_bg)};
-                    border-radius: {layout.widget_corner_radius}px;
-                    padding: 8px;
-                }}
-                QPushButton:hover {{
-                    background-color: rgba({cs.selection_bg[0]}, {cs.selection_bg[1]}, {cs.selection_bg[2]}, 0.8);
-                }}
-            """
+            "generic": self.generate_push_button_style(
+                PushButtonStyleSpec(
+                    bg=bg, text=text, hover=hover, pressed=pressed,
+                    border=light_border, padding="8px", font_size="11px",
+                )
+            ),
+            "compact": self.generate_push_button_style(
+                PushButtonStyleSpec(
+                    bg=bg, text=text, hover=hover, pressed=pressed,
+                    padding="6px 10px", font_size="11px",
+                    include_disabled=True, disabled_border="none",
+                )
+            ),
+            "reset": standard,
+            "cancel": standard,
+            "save": self.generate_push_button_style(
+                PushButtonStyleSpec(
+                    bg=cs.to_hex(cs.selection_bg),
+                    text=cs.to_hex(cs.selection_text),
+                    hover=f"rgba({cs.selection_bg[0]}, {cs.selection_bg[1]}, {cs.selection_bg[2]}, 0.8)",
+                    border=f"1px solid {cs.to_hex(cs.selection_bg)}",
+                    padding="8px",
+                )
+            ),
         }
 
     def generate_scope_accent_button_style(self, accent_color: QColor) -> str:
         """Generate a scoped accent button style using this theme's button states."""
-        cs = self.color_scheme
-        layout = layout_constants.CURRENT_LAYOUT
-
         chrome = AccentChromeColors.resolve(accent_color)
-
-        return f"""
-            QPushButton {{
-                background-color: {chrome.background};
-                color: {chrome.text};
-                border: {chrome.border};
-                border-radius: {layout.widget_corner_radius}px;
-                padding: 8px;
-            }}
-            QPushButton:hover {{
-                background-color: {chrome.hover};
-            }}
-            QPushButton:pressed {{
-                background-color: {chrome.pressed};
-            }}
-            QPushButton:disabled {{
-                background-color: {cs.to_hex(cs.button_disabled_bg)};
-                color: {cs.to_hex(cs.button_disabled_text)};
-                border: none;
-            }}
-        """
+        return self.generate_push_button_style(
+            PushButtonStyleSpec(
+                bg=chrome.background,
+                text=chrome.text,
+                hover=chrome.hover,
+                pressed=chrome.pressed,
+                border=chrome.border,
+                padding="8px",
+                include_disabled=True,
+                disabled_border="none",
+            )
+        )
 
     def require_config_button_style(self, style_name: str) -> str:
         """Return a named config button style or fail on an undeclared style key."""

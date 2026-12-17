@@ -266,12 +266,8 @@ class GroupBySelectorDialog(QDialog):
         # expecting that to become the selection. Mirror that expectation by
         # moving any currently-highlighted available items to the selected set
         # before closing.
-        try:
-            if self.available_list.selectedItems():
-                self.move_right()
-        except Exception:
-            # Best-effort; fall back to current_selected
-            pass
+        if self.available_list.selectedItems():
+            self.move_right()
         self.selection_changed.emit(self.current_selected.copy())
         self.accept()
     

@@ -51,7 +51,7 @@ class StyledParagraph:
     """Semantic spans and optional graphical line decoration."""
 
     spans: tuple[tuple[Segment, bool], ...]
-    line_guide: ParagraphLineGuide | None = None
+    line_guides: tuple[ParagraphLineGuide, ...] = ()
 
 
 @dataclass
@@ -93,7 +93,7 @@ class StyledTextLayout:
                 preview += [(Segment("configs=["), False)]
                 preview += self._separated_spans(self.config_segments, ", ")
                 preview += [(Segment("]"), False)]
-            paragraphs.append(StyledParagraph(tuple(preview), ParagraphLineGuide()))
+            paragraphs.append(StyledParagraph(tuple(preview), (ParagraphLineGuide(),)))
         return paragraphs
 
     @staticmethod

@@ -129,22 +129,9 @@ class BaseHelpWindow(QDialog):
 
         self.close_button = QPushButton("Close")
         self.close_button.clicked.connect(self.close)
-        self.close_button.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.button_normal_bg)};
-                color: {self.color_scheme.to_hex(self.color_scheme.button_text)};
-                border: none;
-                padding: 6px 12px;
-                border-radius: 3px;
-                font-weight: normal;
-            }}
-            QPushButton:hover {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.button_hover_bg)};
-            }}
-            QPushButton:pressed {{
-                background-color: {self.color_scheme.to_hex(self.color_scheme.button_pressed_bg)};
-            }}
-        """)
+        self.close_button.setStyleSheet(
+            self.color_scheme.styles.generate_dialog_close_button_style()
+        )
         button_layout.addWidget(self.close_button)
 
         layout.addLayout(button_layout)

@@ -1517,8 +1517,7 @@ def _widget_tree_from_projection(
         actionable_only=request.actionable_only,
     )
     actionable_widgets = tuple(
-        _action_summaries_from_draft(
-            action_draft,
+        action_draft.action_summaries(
             field_semantics=field_semantics,
             item_semantics=item_semantics,
         )
@@ -1526,8 +1525,8 @@ def _widget_tree_from_projection(
     root = None
     returned_widget_count = 0
     if request.include_tree and draft is not None:
-        root = _widget_tree_node_from_draft(draft)
-        returned_widget_count = _included_widget_node_count(draft)
+        root = draft.to_tree_node()
+        returned_widget_count = draft.node_count()
     return UiWidgetTreeResult(
         schema_version=SCHEMA_VERSION,
         window_id=request.window_id,
@@ -1562,41 +1561,6 @@ def _draft_widget_node(
     if descriptor.path and actionable_only and not descriptor.actionable and not children:
         return None
     return _WidgetTreeNodeDraft(descriptor, tuple(children))
-
-
-def _widget_tree_node_from_draft(draft: _WidgetTreeNodeDraft) -> UiWidgetTreeNode:
-    return _widget_tree_node(
-        draft.descriptor,
-        children=tuple(_widget_tree_node_from_draft(child) for child in draft.children),
-    )
-
-
-def _included_widget_node_count(draft: _WidgetTreeNodeDraft) -> int:
-    return 1 + sum(_included_widget_node_count(child) for child in draft.children)
-
-
-def _action_summaries_from_draft(
-    draft: _WidgetTreeNodeDraft,
-    *,
-    field_semantics: _WidgetFieldSemanticContext,
-    item_semantics: _WidgetItemSemanticContext,
-    ancestors: tuple[_WidgetTreeNodeDraft, ...] = (),
-):
-    if draft.descriptor.actionable:
-        yield _widget_action_summary(
-            draft.descriptor,
-            context_label=_action_context_label(draft, ancestors),
-            field_semantics=field_semantics,
-            item_semantics=item_semantics,
-        )
-
-    for child in draft.children:
-        yield from _action_summaries_from_draft(
-            child,
-            field_semantics=field_semantics,
-            item_semantics=item_semantics,
-            ancestors=(*ancestors, draft),
-        )
 
 
 def _widget_action_summary(
@@ -1653,25 +1617,6 @@ def _action_semantic_carrier(
     ):
         return UiWidgetActionSemanticCarrier(action_role=FIELD_RESET_ACTION_ROLE)
     return UiWidgetActionSemanticCarrier()
-
-
-def _action_context_label(
-    draft: _WidgetTreeNodeDraft,
-    ancestors: tuple[_WidgetTreeNodeDraft, ...],
-) -> str | None:
-    branch = draft
-    for ancestor in reversed(ancestors):
-        siblings = tuple(
-            child
-            for child in ancestor.children
-            if child.descriptor.path != branch.descriptor.path
-        )
-        if siblings:
-            label = _first_context_label(siblings)
-            if label:
-                return label
-        branch = ancestor
-    return None
 
 
 def _first_context_label(drafts: tuple[_WidgetTreeNodeDraft, ...]) -> str | None:
@@ -1784,6 +1729,52 @@ def _widget_tree_error(
 class _WidgetTreeNodeDraft:
     descriptor: WidgetDescriptor
     children: tuple[_WidgetTreeNodeDraft, ...]
+
+    def to_tree_node(self) -> UiWidgetTreeNode:
+        return _widget_tree_node(
+            self.descriptor,
+            children=tuple(child.to_tree_node() for child in self.children),
+        )
+
+    def node_count(self) -> int:
+        return 1 + sum(child.node_count() for child in self.children)
+
+    def action_summaries(
+        self,
+        *,
+        field_semantics: _WidgetFieldSemanticContext,
+        item_semantics: _WidgetItemSemanticContext,
+        ancestors: tuple[_WidgetTreeNodeDraft, ...] = (),
+    ):
+        if self.descriptor.actionable:
+            yield _widget_action_summary(
+                self.descriptor,
+                context_label=self.context_label(ancestors),
+                field_semantics=field_semantics,
+                item_semantics=item_semantics,
+            )
+
+        for child in self.children:
+            yield from child.action_summaries(
+                field_semantics=field_semantics,
+                item_semantics=item_semantics,
+                ancestors=(*ancestors, self),
+            )
+
+    def context_label(self, ancestors: tuple[_WidgetTreeNodeDraft, ...]) -> str | None:
+        branch = self
+        for ancestor in reversed(ancestors):
+            siblings = tuple(
+                child
+                for child in ancestor.children
+                if child.descriptor.path != branch.descriptor.path
+            )
+            if siblings:
+                label = _first_context_label(siblings)
+                if label:
+                    return label
+            branch = ancestor
+        return None
 
 
 _FIELD_RESET_OBJECT_NAME_SUFFIX = (

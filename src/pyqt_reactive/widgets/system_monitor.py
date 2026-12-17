@@ -459,10 +459,8 @@ class SystemMonitorWidget(QWidget):
         """Handle widget resize - adjust font sizes dynamically."""
         super().resizeEvent(event)
         # Defer font size update until after layout is complete
-        if hasattr(self, 'info_widget'):
-            # Use a timer to update after the layout has settled
-            from PySide6.QtCore import QTimer
-            QTimer.singleShot(0, self._update_font_sizes_from_panel)
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, self._update_font_sizes_from_panel)
 
     def closeEvent(self, event):
         """Handle widget close event - cleanup resources."""
@@ -478,9 +476,6 @@ class SystemMonitorWidget(QWidget):
 
     def _update_font_sizes_from_panel(self):
         """Update font sizes based on the actual info panel width."""
-        if not hasattr(self, 'info_widget'):
-            return
-
         # Use the actual info panel width, not the whole widget width
         panel_width = self.info_widget.width()
 
@@ -489,20 +484,19 @@ class SystemMonitorWidget(QWidget):
         label_size = max(10, min(13, panel_width // 50))
 
         # Update all label fonts
-        if hasattr(self, 'cpu_cores_label'):
-            for label_pair in [
-                self.cpu_cores_label, self.cpu_freq_label,
-                self.ram_total_label, self.ram_used_label,
-                self.gpu_name_label, self.gpu_temp_label, self.vram_label
-            ]:
-                # Update key label
-                key_font = QFont("Arial", label_size)
-                label_pair[0].setFont(key_font)
+        for label_pair in [
+            self.cpu_cores_label, self.cpu_freq_label,
+            self.ram_total_label, self.ram_used_label,
+            self.gpu_name_label, self.gpu_temp_label, self.vram_label
+        ]:
+            # Update key label
+            key_font = QFont("Arial", label_size)
+            label_pair[0].setFont(key_font)
 
-                # Update value label (bold)
-                value_font = QFont("Arial", label_size)
-                value_font.setBold(True)
-                label_pair[1].setFont(value_font)
+            # Update value label (bold)
+            value_font = QFont("Arial", label_size)
+            value_font.setBold(True)
+            label_pair[1].setFont(value_font)
 
         self.info_widget.updateGeometry()
         self.button_panel.updateGeometry()
@@ -853,32 +847,10 @@ class SystemMonitorWidget(QWidget):
         return bool(self.monitor_config.antialiasing and not self.monitor_config.use_opengl)
 
     def _configure_plot_curve(self, curve):
-        """Enable cheap pyqtgraph rendering options when the installed version supports them."""
-        try:
-            curve.setData(antialias=self._effective_plot_antialiasing())
-        except Exception:
-            pass
-
-        try:
-            curve.setClipToView(True)
-        except Exception:
-            pass
-
-        try:
-            curve.setDownsampling(auto=True, method='peak')
-        except TypeError:
-            try:
-                curve.setDownsampling(auto=True, mode='peak')
-            except Exception:
-                pass
-        except Exception:
-            pass
-
-    def toggle_graph_layout(self):
-        """Toggle between side-by-side and stacked graph layouts."""
-        self._graph_layout_mode = self._graph_layout_mode.successor()
-        self._update_graph_layout()
-        self.layout_toggle_button.setText(self._graph_layout_mode.toggle_label)
+        """Enable pyqtgraph rendering optimizations on a plot curve."""
+        curve.setData(antialias=self._effective_plot_antialiasing())
+        curve.setClipToView(True)
+        curve.setDownsampling(auto=True, method='peak')
 
     def _update_graph_layout(self):
         """Update the graph layout based on current mode."""
@@ -1100,20 +1072,14 @@ class SystemMonitorWidget(QWidget):
 
     def _series_has_signal(self, series) -> bool:
         """Return True when an optional metric has non-zero data."""
-        try:
-            return bool(series.any())
-        except Exception:
-            return False
+        return bool(series.any())
 
     def _apply_fixed_plot_ranges(self, history: Optional[float] = None):
         """Set the fixed relative x-axis window for both plots."""
         history = float(history if history is not None else self.monitor_config.history_duration_seconds)
-        try:
-            self.cpu_gpu_plot.setXRange(-history, 0.0, padding=0)
-            self.ram_vram_plot.setXRange(-history, 0.0, padding=0)
-            self._last_plot_history = history
-        except Exception:
-            pass
+        self.cpu_gpu_plot.setXRange(-history, 0.0, padding=0)
+        self.ram_vram_plot.setXRange(-history, 0.0, padding=0)
+        self._last_plot_history = history
 
     def _plot_sample_stride(self, data_length: int) -> int:
         """Return a stride that bounds pathological histories without degrading normal plots."""
@@ -1219,22 +1185,6 @@ class SystemMonitorWidget(QWidget):
         filled = int(bar_length * percent / 100)
         bar = '█' * filled + '░' * (bar_length - filled)
         return f"[{bar}]"
-    
-    def get_ascii_header(self) -> str:
-        """
-        Get ASCII art header.
-        
-        Returns:
-            ASCII art header string
-        """
-        return """
- ██████╗ ██████╗ ███████╗███╗   ██╗██╗  ██╗ ██████╗███████╗
-██╔═══██╗██╔══██╗██╔════╝████╗  ██║██║  ██║██╔════╝██╔════╝
-██║   ██║██████╔╝█████╗  ██╔██╗ ██║███████║██║     ███████╗
-██║   ██║██╔═══╝ ██╔══╝  ██║╚██╗██║██╔══██║██║     ╚════██║
-╚██████╔╝██║     ███████╗██║ ╚████║██║  ██║╚██████╗███████║
- ╚═════╝ ╚═╝     ╚══════╝╚═╝  ╚═══╝╚═╝  ╚═╝ ╚═════╝╚══════╝
-        """
     
     def set_update_interval(self, interval_ms: int):
         """

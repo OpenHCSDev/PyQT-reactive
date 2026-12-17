@@ -747,15 +747,6 @@ class WindowManager:
         return True
 
     @classmethod
-    def require_code_document_driver(cls, scope_id: str) -> "WindowCodeDocumentDriver":
-        """Return the code-document driver explicitly registered for a scope."""
-        if scope_id not in cls._code_document_drivers:
-            raise KeyError(
-                f"Window scope has no code-document driver registered: {scope_id!r}"
-            )
-        return cls._code_document_drivers[scope_id]
-
-    @classmethod
     def get_code_document_scopes(cls) -> list[str]:
         """Return open window scopes with registered code-document drivers."""
         open_scopes = set(cls.get_open_scopes())

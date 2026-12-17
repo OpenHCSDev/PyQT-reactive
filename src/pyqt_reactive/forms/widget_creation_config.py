@@ -82,23 +82,7 @@ class ResetButtonStyler:
 
     @staticmethod
     def apply(button, color_scheme) -> None:
-        button.setStyleSheet(
-            f"""
-            QPushButton {{
-                background-color: {color_scheme.to_hex(color_scheme.button_normal_bg)};
-                border: none;
-                border-radius: 3px;
-                padding: 2px 6px;
-                font-size: 11px;
-            }}
-            QPushButton:hover {{
-                background-color: {color_scheme.to_hex(color_scheme.button_hover_bg)};
-            }}
-            QPushButton:pressed {{
-                background-color: {color_scheme.to_hex(color_scheme.button_pressed_bg)};
-            }}
-            """
-        )
+        button.setStyleSheet(color_scheme.styles.generate_compact_button_style())
 
 
 @dataclass(slots=True)

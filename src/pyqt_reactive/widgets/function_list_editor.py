@@ -30,6 +30,7 @@ from formbridge.services.function_navigation import (
     FunctionPatternField,
     parse_function_field_target,
 )
+from pyqt_reactive.theming.style_generator import PushButtonStyleSpec
 from pyqt_reactive.services.window_navigation import (
     FieldWindowNavigationDriver,
     WindowNavigationDriver,
@@ -877,22 +878,16 @@ class FunctionListEditorWidget(QWidget):
         if self._button_style:
             return self.theme.scheme.styles.require_config_button_style(self._button_style)
 
-        return f"""
-            QPushButton {{
-                background-color: {self.theme.scheme.to_hex(self.theme.scheme.input_bg)};
-                color: white;
-                border: none;
-                border-radius: 3px;
-                padding: 6px 12px;
-                font-size: 11px;
-            }}
-            QPushButton:hover {{
-                background-color: {self.theme.scheme.to_hex(self.theme.scheme.button_hover_bg)};
-            }}
-            QPushButton:pressed {{
-                background-color: {self.theme.scheme.to_hex(self.theme.scheme.button_pressed_bg)};
-            }}
-        """
+        return self.theme.scheme.styles.generate_push_button_style(
+            PushButtonStyleSpec(
+                bg=self.theme.scheme.to_hex(self.theme.scheme.input_bg),
+                text="white",
+                border_radius=3,
+                padding="6px 12px",
+                font_size="11px",
+                pressed=self.theme.scheme.to_hex(self.theme.scheme.button_pressed_bg),
+            )
+        )
 
     def _invocation_badge_text(self, index: int, func_item) -> Optional[str]:
         """Resolve optional per-invocation title badge text for one visible function."""

@@ -2114,18 +2114,6 @@ class WindowFlashOverlay(_WindowFlashOverlayCommon, QWidget):
             # Invalidate ALL geometry caches on resize
             self._invalidate_geometry_cache(include_scroll_areas=True)
 
-    def is_element_in_viewport(self, key: str) -> bool:
-        """Check if any element for this key is visible (for viewport culling)."""
-        elements = self._elements.get(key)
-        if not elements:
-            return False
-        # Return True if ANY element for this key is visible
-        for element in elements:
-            rect = element.get_rect_in_window(self._window)
-            if rect and rect.isValid() and rect.intersects(self.rect()):
-                return True
-        return False
-
     def _get_scroll_area_clip_rects(self) -> List[QRect]:
         """Find all QScrollArea viewports in the window and return their rects in window coords.
 
