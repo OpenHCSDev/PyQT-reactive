@@ -67,7 +67,7 @@ top-level field paths they display:
    from dataclasses import dataclass, field
 
    from objectstate import ObjectState
-   from pyqt_reactive.widgets.shared.tabbed_form_widget import (
+   from pyqt_reactive.widgets.shared.config_action_tabs import (
        TabConfig,
        TabbedFormConfig,
        TabbedFormWidget,

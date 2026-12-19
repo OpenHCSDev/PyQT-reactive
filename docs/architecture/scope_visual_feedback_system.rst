@@ -114,16 +114,15 @@ Access via ``get_scope_visual_config()`` singleton.
 Integration with SccopedBorderMixin
 -----------------------------------
 
-Widgets use ``ScopedBorderMixin`` to apply scope-based border styling:
+Widgets apply scope-based border styling via ``apply_scope_color_scheme_to_widget_tree``:
 
 .. code-block:: python
 
-   from pyqt_reactive.widgets.shared.scoped_border_mixin import ScopedBorderMixin
+   from pyqt_reactive.widgets.shared.scope_style_applier import (
+       apply_scope_color_scheme_to_widget_tree,
+   )
 
-   class StepEditorDialog(QDialog, ScopedBorderMixin):
-       def __init__(self, scope_id: str):
-           super().__init__()
-           self._apply_scope_border(scope_id)
+   apply_scope_color_scheme_to_widget_tree(dialog, scheme)
 
 See Also
 --------

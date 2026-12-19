@@ -3,7 +3,7 @@ Persistent System Monitor
 
 **Background thread-based system monitoring for non-blocking metric collection.**
 
-**Module**: ``pyqt_reactive.services.persistent_system_monitor``
+**Module**: ``pyqt_reactive.widgets.system_monitor``
 
 Overview
 --------
@@ -47,7 +47,7 @@ Basic Usage
 
 .. code-block:: python
 
-    from pyqt_reactive.services.persistent_system_monitor import PersistentSystemMonitor
+    from pyqt_reactive.widgets.system_monitor import PersistentSystemMonitorThread as PersistentSystemMonitor
 
     # Create persistent monitor
     monitor = PersistentSystemMonitor(
@@ -237,7 +237,7 @@ In PyQt6, use the ``metrics_updated`` signal:
 .. code-block:: python
 
     from PyQt6.QtWidgets import QWidget
-    from pyqt_reactive.services.persistent_system_monitor import PersistentSystemMonitor
+    from pyqt_reactive.widgets.system_monitor import PersistentSystemMonitorThread as PersistentSystemMonitor
 
     class MyWidget(QWidget):
         def __init__(self):
@@ -268,7 +268,7 @@ In Textual TUI, poll the monitor periodically:
 .. code-block:: python
 
     from textual.app import App, Compose
-    from pyqt_reactive.services.persistent_system_monitor import PersistentSystemMonitor
+    from pyqt_reactive.widgets.system_monitor import PersistentSystemMonitorThread as PersistentSystemMonitor
 
     class MonitorApp(App):
         def __init__(self):

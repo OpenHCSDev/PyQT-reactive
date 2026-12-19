@@ -12,7 +12,7 @@ of application configuration types.
 
 .. code-block:: python
 
-   from pyqt_reactive.widgets.shared.tabbed_form_widget import (
+   from pyqt_reactive.widgets.shared.config_action_tabs import (
        TabConfig,
        TabbedFormConfig,
        TabbedFormWidget,

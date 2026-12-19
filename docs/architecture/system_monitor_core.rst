@@ -206,7 +206,7 @@ Integration with Persistent Monitor
 
 .. code-block:: python
 
-    from pyqt_reactive.services.persistent_system_monitor import PersistentSystemMonitor
+    from pyqt_reactive.widgets.system_monitor import PersistentSystemMonitorThread as PersistentSystemMonitor
 
     # Create persistent monitor
     monitor = PersistentSystemMonitor(
