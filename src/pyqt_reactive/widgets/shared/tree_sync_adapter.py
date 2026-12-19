@@ -50,7 +50,7 @@ class TreeSyncAdapter:
             existing_identities: list[tuple[int, TreeNodeIdentity]] = []
             for index in range(parent_item.childCount()):
                 child = parent_item.child(index)
-                identity = child.data(0, Qt.ItemDataRole.UserRole)
+                identity: object = child.data(0, Qt.ItemDataRole.UserRole)
                 if isinstance(identity, TreeNodeIdentity):
                     children_by_identity.setdefault(identity, child)
                     existing_identities.append((index, identity))
