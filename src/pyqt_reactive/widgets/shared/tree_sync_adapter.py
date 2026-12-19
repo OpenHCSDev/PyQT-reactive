@@ -41,32 +41,40 @@ class TreeSyncAdapter:
         parent_item: QTreeWidgetItem,
         nodes: list[TreeNode],
     ) -> None:
-        children_by_identity: dict[TreeNodeIdentity, QTreeWidgetItem] = {}
-        existing_identities: list[tuple[int, TreeNodeIdentity]] = []
-        for index in range(parent_item.childCount()):
-            child = parent_item.child(index)
-            identity = child.data(0, Qt.ItemDataRole.UserRole)
-            if isinstance(identity, TreeNodeIdentity):
-                children_by_identity.setdefault(identity, child)
-                existing_identities.append((index, identity))
+        tree = parent_item.treeWidget()
+        sorting_enabled = tree is not None and tree.isSortingEnabled()
+        if tree is not None and sorting_enabled:
+            tree.setSortingEnabled(False)
+        try:
+            children_by_identity: dict[TreeNodeIdentity, QTreeWidgetItem] = {}
+            existing_identities: list[tuple[int, TreeNodeIdentity]] = []
+            for index in range(parent_item.childCount()):
+                child = parent_item.child(index)
+                identity = child.data(0, Qt.ItemDataRole.UserRole)
+                if isinstance(identity, TreeNodeIdentity):
+                    children_by_identity.setdefault(identity, child)
+                    existing_identities.append((index, identity))
 
-        seen: set[TreeNodeIdentity] = set()
-        for node in nodes:
-            identity = TreeNodeIdentity(node_type=node.node_type, node_id=node.node_id)
-            seen.add(identity)
-            child = children_by_identity.get(identity)
-            if child is None:
-                child = QTreeWidgetItem([node.label, node.status, node.info])
-                child.setData(0, Qt.ItemDataRole.UserRole, identity)
-                parent_item.addChild(child)
-                children_by_identity[identity] = child
-            else:
-                child.setText(0, node.label)
-                child.setText(1, node.status)
-                child.setText(2, node.info)
+            seen: set[TreeNodeIdentity] = set()
+            for node in nodes:
+                identity = TreeNodeIdentity(node_type=node.node_type, node_id=node.node_id)
+                seen.add(identity)
+                child = children_by_identity.get(identity)
+                if child is None:
+                    child = QTreeWidgetItem([node.label, node.status, node.info])
+                    child.setData(0, Qt.ItemDataRole.UserRole, identity)
+                    parent_item.addChild(child)
+                    children_by_identity[identity] = child
+                else:
+                    child.setText(0, node.label)
+                    child.setText(1, node.status)
+                    child.setText(2, node.info)
 
-            self.sync_children(child, node.children)
+                self.sync_children(child, node.children)
 
-        for index, identity in reversed(existing_identities):
-            if identity not in seen:
-                parent_item.takeChild(index)
+            for index, identity in reversed(existing_identities):
+                if identity not in seen:
+                    parent_item.takeChild(index)
+        finally:
+            if tree is not None and sorting_enabled:
+                tree.setSortingEnabled(True)
