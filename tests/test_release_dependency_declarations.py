@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from packaging.requirements import Requirement
 
-from scripts.verify_release_ready import project_metadata
+import tomllib
+
+
+def project_metadata() -> dict[str, object]:
+    return tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
 
 
 def test_published_runtime_is_not_overridden_by_a_source_candidate():
