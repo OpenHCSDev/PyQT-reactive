@@ -24,9 +24,10 @@ from formbridge.utils.preview_formatters import (
     resolve_field_abbreviation,
     resolve_preview_label,
 )
-from pyqt_reactive.widgets.shared.manager_item_display_builder import (
+from types import SimpleNamespace
+from pyqt_reactive.widgets.shared.abstract_manager_widget import (
+    AbstractManagerWidget,
     ListItemFormat,
-    _ManagerItemDisplayBuilder,
 )
 from formbridge.managers.preview_formatting import ManagerPreviewFieldFormatter
 
@@ -339,14 +340,15 @@ def test_always_viewable_discovery_projects_only_from_parameter_containers(
             return self.parameters[field_path]
 
     state = State()
-    builder = _ManagerItemDisplayBuilder(
-        preview_formatter=ObjectStatePreviewFormattingService(FormattingConfig()),
-        field_formatter=ManagerPreviewFieldFormatter().format_field,
-        signature_diff_fields=lambda _item: set(),
-        scope_for_item=lambda _item: "scope",
+    methods = {
+        name: method
+        for name, method in vars(AbstractManagerWidget).items()
+        if name.startswith("_item_display_builder_")
+    }
+    host = type("_DisplayHost", (SimpleNamespace,), methods)()
+    assert host._item_display_builder_discover_always_viewable_fields(state) == (
+        "nested.highlighted",
     )
-
-    assert builder._discover_always_viewable_fields(state) == ("nested.highlighted",)
 
 
 @dataclass(frozen=True)
@@ -433,15 +435,21 @@ def test_preview_rules_select_paths_once_before_grouping(monkeypatch):
     monkeypatch.setitem(ALWAYS_VIEWABLE_FIELDS_REGISTRY, Nested, ("first", "active"))
     monkeypatch.setitem(PREVIEW_LABEL_REGISTRY, Nested, "NEST")
     service = ObjectStatePreviewFormattingService(FormattingConfig())
-    builder = _ManagerItemDisplayBuilder(
-        preview_formatter=service,
-        field_formatter=ManagerPreviewFieldFormatter().format_field,
-        signature_diff_fields=lambda _: {"nested", "nested.first", "nested.second"},
-        scope_for_item=lambda _: "preview-policy",
+    methods = {
+        name: method
+        for name, method in vars(AbstractManagerWidget).items()
+        if name.startswith("_item_display_builder_")
+    }
+    host_cls = type("_DisplayHost", (SimpleNamespace,), methods)
+    host = host_cls(
+        _preview_formatter=service,
+        _field_formatter=ManagerPreviewFieldFormatter().format_field,
+        _signature_diff_fields=lambda _: {"nested", "nested.first", "nested.second"},
+        _scope_for_item=lambda _: "preview-policy",
     )
 
     def display():
-        return builder.build_from_format(
+        return host._item_display_builder_build_from_format(
             item=object(),
             item_name="row",
             detail_line="full/path",

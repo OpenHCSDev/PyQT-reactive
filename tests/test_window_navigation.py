@@ -123,7 +123,7 @@ def test_list_driver_accepts_only_present_identity_and_preserves_dispatch(qapp) 
 def test_build_owned_readiness_does_not_spend_poll_retry_budget(qapp) -> None:
     from PySide6.QtWidgets import QWidget
 
-    from pyqt_reactive.services.window_manager import NavigationRetryScheduler
+    from pyqt_reactive.services.window_manager import WindowManager
     from pyqt_reactive.services.window_navigation import (
         RegisteredWindowNavigationRequest,
         WindowNavigationDriver,
@@ -145,18 +145,18 @@ def test_build_owned_readiness_does_not_spend_poll_retry_budget(qapp) -> None:
         field_path="nested.value",
     )
     driver = BuildOwnedDriver()
-    retry_counts = {id(request): 4}
+    WindowManager._navigation_retry_counts[id(request)] = 4
 
     try:
-        assert NavigationRetryScheduler.schedule(
+        assert WindowManager._schedule_navigation_retry(
             request,
             driver,
-            retry_counts,
             lambda: None,
         )
-        assert retry_counts == {}
+        assert id(request) not in WindowManager._navigation_retry_counts
         assert len(driver.callbacks) == 1
     finally:
+        WindowManager._navigation_retry_counts.pop(id(request), None)
         window.close()
 
 
@@ -293,11 +293,10 @@ def test_scrollable_terminal_exposure_uses_actual_target_viewport(qtbot):
     from pyqt_reactive.services.window_manager import WindowManager
     from pyqt_reactive.services.window_navigation import RegisteredWindowNavigationReadiness
     from pyqt_reactive.widgets.shared.scrollable_form_mixin import (
-        ScrollableFormWindowNavigationDriver, ScrollTarget,
+        ScrollableFormMixin, ScrollableFormWindowNavigationDriver, ScrollTarget,
     )
-    from pyqt_reactive.windows.config_window import ConfigWindow
 
-    class Owner(ConfigWindow):
+    class Owner(QDialog, ScrollableFormMixin):
         def __init__(self):
             QDialog.__init__(self)
             self.resize(300, 180)

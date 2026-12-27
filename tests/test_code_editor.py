@@ -4,8 +4,7 @@ moves to a reported error line."""
 from PySide6.QtGui import QTextDocument
 
 from pyqt_reactive.theming import ColorScheme
-from pyqt_reactive.widgets.editors.python_highlighter import PythonHighlighter
-from pyqt_reactive.widgets.editors.simple_code_editor import CodeEditorDialog
+from pyqt_reactive.widgets.editors.simple_code_editor import CodeEditorDialog, PythonHighlighter
 
 
 def _colors(document: QTextDocument, line: int) -> dict[int, str]:

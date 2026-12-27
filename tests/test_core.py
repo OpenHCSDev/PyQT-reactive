@@ -288,7 +288,7 @@ def test_form_disposal_invalidates_hierarchy_without_broadcasting_model_change()
 
         def __init__(self) -> None:
             self.state = State()
-            self._form_build_transaction = SimpleNamespace(cancel=lambda: None)
+            self._form_build_transaction = SimpleNamespace(root_manager=self, cancel=lambda: None)
 
         def _on_live_context_changed(self):
             pass

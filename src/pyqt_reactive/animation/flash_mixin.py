@@ -1462,6 +1462,9 @@ class WindowFlashOverlay(_WindowFlashOverlayCommon, QWidget):
             overlay._event_filter_sources.clear()
             overlay._elements.clear()
             overlay._hierarchical_delegate_keys.clear()
+            overlay._scroll_areas.clear()
+            overlay.hide()
+            overlay.setParent(None)
             overlay.deleteLater()
         except RuntimeError:
             return

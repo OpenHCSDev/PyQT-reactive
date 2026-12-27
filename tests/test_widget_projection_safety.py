@@ -348,18 +348,14 @@ def test_recursive_mapping_items_reach_object_state_as_declared_types(qapp):
     from formbridge.forms.parameter_form_service import ParameterFormService
     from pyqt_reactive.forms.widget_strategies import create_pyqt6_widget
 
-    class Mode(Enum):
-        FAST = "fast"
-        SAFE = "safe"
-
     @dataclass
     class BaseConfig:
         output_dir: str = "/tmp"
 
     @dataclass
     class MappingConfig:
-        modes: dict[str, Mode] = field(
-            default_factory=lambda: {"cpu": Mode.SAFE}
+        modes: dict[str, _Mode] = field(
+            default_factory=lambda: {"cpu": _Mode.SECOND}
         )
 
     set_base_config_type(BaseConfig)
@@ -370,26 +366,26 @@ def test_recursive_mapping_items_reach_object_state_as_declared_types(qapp):
     )
     widget = create_pyqt6_widget(
         "modes",
-        dict[str, Mode],
-        {"cpu": Mode.SAFE},
+        dict[str, _Mode],
+        {"cpu": _Mode.SECOND},
         "modes",
     )
 
     try:
-        widget.setText("{'cpu': 'fast', 'gpu': 'safe'}")
+        widget.setText("{'cpu': 'first', 'gpu': 'second'}")
         converted = ParameterFormService().convert_value_to_type(
             widget.get_value(),
-            dict[str, Mode],
+            dict[str, _Mode],
             "modes",
         )
         state.update_parameter("modes", converted)
 
         rebuilt = state.to_object()
         assert rebuilt.modes == {
-            "cpu": Mode.FAST,
-            "gpu": Mode.SAFE,
+            "cpu": _Mode.FIRST,
+            "gpu": _Mode.SECOND,
         }
-        assert all(isinstance(value, Mode) for value in rebuilt.modes.values())
+        assert all(isinstance(value, _Mode) for value in rebuilt.modes.values())
     finally:
         ObjectStateRegistry.clear()
 

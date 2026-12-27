@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QSplitter
 
 from pyqt_reactive.widgets.grid_selector import GridAddressing, GridSelectorWidget
-from pyqt_reactive.widgets.shared.abstract_table_browser import ColumnDef, RowFilter
+from pyqt_reactive.widgets.shared.abstract_table_browser import ColumnDef
 from pyqt_reactive.widgets.shared.config_action_tabs import ConfigAction, ConfigActionTabs
 from pyqt_reactive.widgets.shared.detachable_panel import DetachablePanel, Docked, Floating
 from pyqt_reactive.widgets.shared.folder_tree import (
@@ -89,7 +89,7 @@ def test_cells_show_labels_and_keep_the_declaration_that_supplied_them(qapp) -> 
 
 
 def test_search_row_filters_and_column_filters_compose(qapp) -> None:
-    class OnlyTif(RowFilter):
+    class OnlyTif:
         def admits(self, key: str, item: object) -> bool:
             return key.endswith(".tif")
 

@@ -115,9 +115,17 @@ def test_scrolling_manager_header_preserves_usable_status_viewport(
 def test_status_marquee_keeps_one_timer_across_messages(qapp) -> None:
     from PySide6.QtCore import Qt, QTimer
 
-    from pyqt_reactive.widgets.shared.manager_status_controller import ManagerStatusController
+    from formbridge.strategies.status_presentation import DefaultStatusPresentationStrategy
+    from pyqt_reactive.widgets.shared.abstract_manager_widget import AbstractManagerWidget
 
-    owner = QWidget()
+    class _StatusHost(QWidget):
+        ENABLE_STATUS_SCROLLING = True
+        update_status = AbstractManagerWidget.update_status
+        _render_scrolling_status_message = AbstractManagerWidget._render_scrolling_status_message
+        _restart_status_scrolling = AbstractManagerWidget._restart_status_scrolling
+        _auto_scroll_status = AbstractManagerWidget._auto_scroll_status
+
+    owner = _StatusHost()
     parts = create_manager_header(
         title="Manager",
         color_scheme=ColorScheme(),
@@ -125,24 +133,26 @@ def test_status_marquee_keeps_one_timer_across_messages(qapp) -> None:
     )
     parts.header.setParent(owner)
     parts.header.resize(120, 40)
+    owner.manager_header = parts
+    owner._status_presentation_strategy = DefaultStatusPresentationStrategy()
+    owner._status_scroll_timer = None
+    owner._status_scroll_area = None
+    owner._status_scroll_position = 0
+    owner._status_single_message_width = 0
+    owner._status_current_message = "Ready"
     owner.show()
-    controller = ManagerStatusController(enable_scrolling=True)
     try:
         for index in range(20):
-            controller.update(
-                message=f"message {index} " + "too wide for the header " * 6,
-                context=owner,
-                manager_header=parts,
-            )
+            owner.update_status(f"message {index} " + "too wide for the header " * 6)
             qapp.processEvents()
 
         direct = Qt.FindChildOption.FindDirectChildrenOnly
         timers = owner.findChildren(QTimer, options=direct)
-        assert timers == [controller.scroll_timer]
-        assert controller.scroll_timer.isActive()
+        assert timers == [owner._status_scroll_timer]
+        assert owner._status_scroll_timer.isActive()
 
-        controller.update(message="ok", context=owner, manager_header=parts)
+        owner.update_status("ok")
         assert owner.findChildren(QTimer, options=direct) == timers
-        assert not controller.scroll_timer.isActive()
+        assert not owner._status_scroll_timer.isActive()
     finally:
         owner.close()

@@ -983,6 +983,7 @@ class VirtualRowView(QListView):
         return self.viewport().width()
 
     def resizeEvent(self, event) -> None:  # type: ignore[override]
-        if event.size().width() != event.oldSize().width():
+        if event.oldSize().isValid() and event.size().width() != event.oldSize().width():
             self.rows.width_changed()
+            self.scheduleDelayedItemsLayout()
         super().resizeEvent(event)
