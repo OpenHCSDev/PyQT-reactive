@@ -12,7 +12,7 @@ from pyqt_reactive.widgets.enhanced_path_widget import (
     DEFAULT_PATH_BEHAVIOR,
     DirectoryPathRole,
     FilePathRole,
-    PathBehaviorDetector,
+    PathBehavior,
     PathNameRole,
     PathParameterNameTokens,
 )
@@ -33,11 +33,11 @@ def test_path_role_owns_classification_tokens_and_behavior(
     role = PathNameRole.for_tokens(PathParameterNameTokens.parse(parameter_name))
 
     assert role is expected_role
-    assert PathBehaviorDetector._detect_from_parameter_name(parameter_name) == role.behavior
+    assert PathBehavior.detect(parameter_name) == role.behavior
 
 
 def test_name_without_a_role_word_gets_the_default_behavior() -> None:
-    assert PathBehaviorDetector.detect_behavior("pipeline_path") == DEFAULT_PATH_BEHAVIOR
+    assert PathBehavior.detect("pipeline_path") == DEFAULT_PATH_BEHAVIOR
 
 
 def test_application_declares_its_own_dialog_context(tmp_path) -> None:

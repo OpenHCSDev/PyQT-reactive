@@ -31,7 +31,7 @@ from pyqt_reactive.widgets.shared.action_tabbed_window_body import (
     ActionTabSpec,
 )
 from pyqt_reactive.widgets.shared.cancel_save_window import CancelSaveWindow
-from pyqt_reactive.widgets.shared.dirty_window_presenter import DirtyWindowPresentation
+from pyqt_reactive.widgets.shared.base_form_dialog import DirtyWindowPresentation
 
 if TYPE_CHECKING:
     from pyqt_reactive.forms.parameter_form_manager import ParameterFormManager

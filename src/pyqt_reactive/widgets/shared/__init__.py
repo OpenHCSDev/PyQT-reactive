@@ -52,11 +52,11 @@ _EXPORTS = {
         "ManagedWindowAction",
     ),
     "DirtyWindowPresentation": (
-        "pyqt_reactive.widgets.shared.dirty_window_presenter",
+        "pyqt_reactive.widgets.shared.base_form_dialog",
         "DirtyWindowPresentation",
     ),
     "DirtyWindowStateTracker": (
-        "pyqt_reactive.widgets.shared.dirty_window_presenter",
+        "pyqt_reactive.widgets.shared.base_form_dialog",
         "DirtyWindowStateTracker",
     ),
     "DetachableActionBar": (

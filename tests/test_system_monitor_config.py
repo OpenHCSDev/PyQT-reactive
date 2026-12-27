@@ -123,7 +123,9 @@ class FakePyqtgraph:
         return color, width
 
 
-def fake_widget(config: PerformanceMonitorConfig, *, with_plots: bool = False):
+def fake_widget(config: PerformanceMonitorConfig, *, with_plots: bool = True):
+    if system_monitor_module.pg is None:
+        system_monitor_module.pg = FakePyqtgraph()
     methods = {
         name: method
         for name, method in vars(SystemMonitorWidget).items()

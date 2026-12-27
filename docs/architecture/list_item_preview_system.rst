@@ -9,7 +9,7 @@ Declarative format
 ------------------
 
 ``ListItemFormat`` is defined in
-``pyqt_reactive.widgets.shared.manager_item_display_builder`` and has five
+``pyqt_reactive.widgets.shared.abstract_manager_widget`` and has five
 fields:
 
 .. list-table::
@@ -32,8 +32,6 @@ fields:
 
    from pyqt_reactive.widgets.shared.abstract_manager_widget import (
        AbstractManagerWidget,
-   )
-   from pyqt_reactive.widgets.shared.manager_item_display_builder import (
        ListItemFormat,
    )
 

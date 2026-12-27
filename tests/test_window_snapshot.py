@@ -13,7 +13,6 @@ from PySide6.QtWidgets import QLabel, QWidget
 from pyqt_reactive.services.window_snapshot import (
     QtWindowSnapshotRequest,
     QtWindowSnapshotService,
-    WindowSnapshotRenderOwner,
 )
 from formbridge.services.window_snapshot import (
     WindowSnapshotCaptureScope,
@@ -192,7 +191,6 @@ class PaintRenderOwner(
     PaintWidgetAccess,
     PaintCompletionCapability,
     PaintRequestCapability,
-    WindowSnapshotRenderOwner,
 ):
     """New case declared solely through independent native capabilities."""
 

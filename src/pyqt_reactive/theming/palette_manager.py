@@ -6,6 +6,7 @@ Provides utilities for applying color schemes to Qt's palette system and
 managing theme switching across the entire application.
 """
 
+import gc
 import logging
 from typing import Optional
 
@@ -176,13 +177,23 @@ class ThemeManager:
             not self.native_dialogs_required(QGuiApplication.platformName()),
         )
         
-        # Apply to application
-        self.palette_manager.apply_palette_to_application()
-        app = QApplication.instance()
-        if app is not None:
-            application_style_sheet = self.get_application_control_style_sheet()
-            if app.styleSheet() != application_style_sheet:
-                app.setStyleSheet(application_style_sheet)
+        # Apply to application while suspending cyclic GC: Qt snapshots
+        # QApplication::allWidgets() as raw QWidget* pointers during palette and
+        # stylesheet propagation, so Shiboken tp_dealloc must not delete
+        # unreachable cyclic QWidgets mid-repolish.
+        gc_was_enabled = gc.isenabled()
+        if gc_was_enabled:
+            gc.disable()
+        try:
+            self.palette_manager.apply_palette_to_application()
+            app = QApplication.instance()
+            if app is not None:
+                application_style_sheet = self.get_application_control_style_sheet()
+                if app.styleSheet() != application_style_sheet:
+                    app.setStyleSheet(application_style_sheet)
+        finally:
+            if gc_was_enabled:
+                gc.enable()
         
         # Notify callbacks
         for callback in self._theme_change_callbacks:

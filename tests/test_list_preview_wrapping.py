@@ -169,8 +169,8 @@ def test_shared_layout_preserves_unicode_field_styles_and_entire_text(qapp):
         QColor("gray"),
     )
     compact = prepare_styled_text(layout, context)
-    wrapped = prepare_styled_text(layout, context, 130)
-    assert wrapped is prepare_styled_text(layout, context, 130)
+    wrapped = prepare_styled_text(layout, context, 130, cache=cache)
+    assert wrapped is prepare_styled_text(layout, context, 130, cache=cache)
     assert wrapped.size.height() > compact.size.height()
     assert [p.text() for p in wrapped.paragraphs] == [p.text() for p in compact.paragraphs]
     assert "*🔬 Neurons" in wrapped.paragraphs[0].text()
@@ -531,7 +531,7 @@ def test_manager_rebuild_reuses_row_owned_wrap_choice(qtbot, preview_list):
     first.setData(PREVIEW_WRAP_ROLE, PreviewWrapMode.WRAPPED)
     view.setCurrentItem(first)
     items.insert(0, "new-plate")
-    updater.update(operations)
+    operations.update()
     assert view.item(1) is first
     assert view.item(2) is second
     assert first.data(PREVIEW_WRAP_ROLE) is PreviewWrapMode.WRAPPED
@@ -539,17 +539,17 @@ def test_manager_rebuild_reuses_row_owned_wrap_choice(qtbot, preview_list):
     assert view.item(0).data(PREVIEW_WRAP_ROLE) is None
     items.pop()
     items.reverse()
-    updater.update(operations)
+    operations.update()
     assert view.item(0) is first
     assert first.data(PREVIEW_WRAP_ROLE) is PreviewWrapMode.WRAPPED
     items.reverse()
-    updater.update(operations)
+    operations.update()
     assert view.item(1) is first
     assert first.data(PREVIEW_WRAP_ROLE) is PreviewWrapMode.WRAPPED
     items.remove("plate-one")
-    updater.update(operations)
+    operations.update()
     items.append("plate-one")
-    updater.update(operations)
+    operations.update()
     assert view.item(1) is not first
     assert view.item(1).data(PREVIEW_WRAP_ROLE) is None
 

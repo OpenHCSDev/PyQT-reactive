@@ -239,7 +239,7 @@ def test_inline_dataclass_child_chrome_refreshes_existing_marker_semantics(qapp)
 
         assert label._dirty_label_state.is_dirty is True
         assert label._label.font().underline() is True
-        assert reset_button.text() == "*Reset"
+        assert reset_button.text() == "*↺"
         assert reset_button.font().underline() is True
     finally:
         manager.deleteLater()
