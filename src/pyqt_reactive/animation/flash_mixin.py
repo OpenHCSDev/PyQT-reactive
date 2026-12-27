@@ -1386,11 +1386,7 @@ class WindowFlashOverlay(_WindowFlashOverlayCommon, QWidget):
                 if cls._overlay_belongs_to_window(overlay, top_window):
                     return overlay
                 cls._overlays.pop(window_id)
-                flash_trace(
-                    "overlay.replace_stale",
-                    window=window_id,
-                    overlay=id(overlay),
-                )
+                flash_trace("overlay.replace_stale", window=window_id, overlay=id(overlay))
                 cls._discard_overlay(overlay)
 
             if window_id not in cls._overlays:
@@ -1404,29 +1400,17 @@ class WindowFlashOverlay(_WindowFlashOverlayCommon, QWidget):
                         if can_use_opengl():
                             overlay = WindowFlashOverlayGL(top_window)
                             cls._register_overlay(window_id, overlay)
-                            flash_trace(
-                                "overlay.create_gl",
-                                window=window_id,
-                                overlay=id(overlay),
-                            )
+                            flash_trace("overlay.create_gl", window=window_id, overlay=id(overlay))
                             logger.info(f"[FLASH] Created OpenGL overlay for window {window_id} (GPU-accelerated)")
                             return cls._overlays[window_id]
-                        else:
-                            logger.warning("[FLASH] OpenGL 3.3+ not available, falling back to QPainter")
-                    except ImportError as e:
-                        logger.warning(f"[FLASH] OpenGL overlay unavailable: {e}, falling back to QPainter")
+                        logger.warning("[FLASH] OpenGL 3.3+ not available, falling back to QPainter")
                     except Exception as e:
                         logger.warning(f"[FLASH] OpenGL overlay creation failed: {e}, falling back to QPainter")
 
                 # Fallback to QPainter
                 overlay = cls(top_window)
                 cls._register_overlay(window_id, overlay)
-                flash_trace(
-                    "overlay.create_qpainter",
-                    window=window_id,
-                    overlay=id(overlay),
-                    total=len(cls._overlays),
-                )
+                flash_trace("overlay.create_qpainter", window=window_id, overlay=id(overlay), total=len(cls._overlays))
                 logger.debug(f"🧹 FLASH_LEAK_DEBUG: Created QPainter overlay for window {window_id}, "
                            f"total overlays: {len(cls._overlays)}")
 

@@ -76,10 +76,16 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a python -m pytest -o addopts="" -o faulthandler_timeout=120 tests/ -v
 
-      - name: Run pytest (Windows and macOS)
-        if: runner.os != 'Linux'
+      - name: Run pytest (Windows)
+        if: runner.os == 'Windows'
         env:
-          QT_QPA_PLATFORM: offscreen
+          QT_QPA_PLATFORM: windows
+        run: python -m pytest -o addopts="" -o faulthandler_timeout=120 tests/ -v
+
+      - name: Run pytest (macOS)
+        if: runner.os == 'macOS'
+        env:
+          QT_QPA_PLATFORM: cocoa
         run: python -m pytest -o addopts="" -o faulthandler_timeout=120 tests/ -v
 
       - name: Preserve native rendering evidence
