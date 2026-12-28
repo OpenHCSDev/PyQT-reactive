@@ -71,6 +71,35 @@ class WindowLookupResult:
         return self.status is WindowLookupStatus.PRESENT and self.window is not None
 
 
+def _clear_tracked_navigation_retry(
+    counts: dict[RegisteredWindowNavigationRequest, int],
+    watchers: dict[RegisteredWindowNavigationRequest, QMetaObject.Connection],
+    request: RegisteredWindowNavigationRequest,
+) -> None:
+    counts.pop(request, None)
+    if request in watchers:
+        connection = watchers.pop(request)
+        if shiboken6.isValid(request.window):
+            QObject.disconnect(connection)
+
+
+def _record_tracked_navigation_retry(
+    counts: dict[RegisteredWindowNavigationRequest, int],
+    watchers: dict[RegisteredWindowNavigationRequest, QMetaObject.Connection],
+    request: RegisteredWindowNavigationRequest,
+    max_retries: int,
+) -> int | None:
+    current = counts[request] if request in counts else 0
+    if current >= max_retries:
+        return None
+    if request not in watchers:
+        watchers[request] = request.window.destroyed.connect(
+            lambda _obj=None, req=request: (counts.pop(req, None), watchers.pop(req, None))
+        )
+    counts[request] = current + 1
+    return current + 1
+
+
 class WindowManager:
     """Global registry for scoped windows with navigation support.
 
@@ -564,24 +593,8 @@ class WindowManager:
     _NAVIGATION_RETRY_DELAY_MS = 50
 
     @classmethod
-    def _on_navigation_window_destroyed(
-        cls,
-        request: RegisteredWindowNavigationRequest,
-        _destroyed: QObject | None = None,
-    ) -> None:
-        cls._navigation_retry_counts.pop(request, None)
-        cls._navigation_retry_watchers.pop(request, None)
-
-    @classmethod
-    def _clear_navigation_retry(
-        cls,
-        request: RegisteredWindowNavigationRequest,
-    ) -> None:
-        cls._navigation_retry_counts.pop(request, None)
-        if request in cls._navigation_retry_watchers:
-            connection = cls._navigation_retry_watchers.pop(request)
-            if shiboken6.isValid(request.window):
-                QObject.disconnect(connection)
+    def _clear_navigation_retry(cls, request: RegisteredWindowNavigationRequest) -> None:
+        _clear_tracked_navigation_retry(cls._navigation_retry_counts, cls._navigation_retry_watchers, request)
 
     @classmethod
     def _schedule_navigation_retry(
@@ -593,27 +606,18 @@ class WindowManager:
         if not shiboken6.isValid(request.window):
             cls._clear_navigation_retry(request)
             return False
-
-        def retry_after_build() -> None:
-            if shiboken6.isValid(request.window):
-                DeferredCallback(request.window, cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate)
-
-        if driver.register_readiness_callback(request, retry_after_build):
+        if driver.register_readiness_callback(
+            request,
+            lambda: DeferredCallback(request.window, cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate) if shiboken6.isValid(request.window) else None,
+        ):
             cls._clear_navigation_retry(request)
             return True
-
-        current_retry_count = cls._navigation_retry_counts[request] if request in cls._navigation_retry_counts else 0
-        if current_retry_count >= cls._MAX_NAVIGATION_RETRIES:
+        next_retry = _record_tracked_navigation_retry(
+            cls._navigation_retry_counts, cls._navigation_retry_watchers, request, cls._MAX_NAVIGATION_RETRIES,
+        )
+        if next_retry is None:
             logger.warning("[WINDOW_MGR] Max retries reached for navigation")
             return False
-
-        if request not in cls._navigation_retry_watchers:
-            cls._navigation_retry_watchers[request] = request.window.destroyed.connect(
-                partial(cls._on_navigation_window_destroyed, request)
-            )
-        next_retry_count = current_retry_count + 1
-        cls._navigation_retry_counts[request] = next_retry_count
-        logger.debug("[WINDOW_MGR] Scheduling navigation retry attempt %s", next_retry_count)
         DeferredCallback(request.window, cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate)
         return True
 
@@ -624,15 +628,7 @@ class WindowManager:
         navigation_driver: WindowNavigationDriver,
         completed: Callable[[RegisteredWindowNavigationCompletion], None] | None = None,
     ) -> None:
-        """Internal: Deferred navigation that waits for async widget creation.
-
-        Uses QTimer.singleShot(0, ...) to defer to after paint, then checks
-        if widgets and nested managers are ready. Unfinished forms own the
-        completion callback; post-build layout stabilization uses bounded polling.
-
-        For nested field navigation (e.g., "well_filter_config.well_filter"),
-        we check that nested managers exist at all path levels.
-        """
+        """Deferred navigation bound to the target window lifetime."""
         driver = navigation_driver
         finished = False
         destroyed_connection: QMetaObject.Connection | None = None

@@ -2325,6 +2325,37 @@ class _PendingRegistration:
 # ==================== GLOBAL ANIMATION COORDINATOR ====================
 # Single timer shared across ALL windows - batch computes colors, triggers repaints
 
+def _register_pending_visual_frame_callback(
+    bucket: dict[QObject, tuple[Callable[[], None], QMetaObject.Connection]],
+    owner: QObject,
+    callback: Callable[[], None],
+) -> bool:
+    if not shiboken6.isValid(owner):
+        return False
+    if owner in bucket:
+        _, connection = bucket[owner]
+        bucket[owner] = (callback, connection)
+        return True
+    connection = owner.destroyed.connect(lambda _obj=None, tracked=owner: bucket.pop(tracked, None))
+    bucket[owner] = (callback, connection)
+    return True
+
+
+def _drain_pending_visual_frame_callbacks(
+    bucket: dict[QObject, tuple[Callable[[], None], QMetaObject.Connection]],
+) -> None:
+    entries = tuple(bucket.items())
+    bucket.clear()
+    for owner, (callback, connection) in entries:
+        if not shiboken6.isValid(owner):
+            continue
+        QObject.disconnect(connection)
+        try:
+            callback()
+        except Exception:
+            logger.exception("Visual frame callback failed")
+
+
 class _GlobalFlashCoordinator(QObject):
     """Singleton coordinator for all flash animations across all windows.
 
@@ -2652,41 +2683,13 @@ class _GlobalFlashCoordinator(QObject):
             + len(self._pending_visual_frame_callbacks)
         )
 
-    def _drop_pending_visual_frame_callback(
-        self,
-        owner: QObject,
-        _destroyed: QObject | None = None,
-    ) -> None:
-        self._pending_visual_frame_callbacks.pop(owner, None)
-
-    def queue_visual_frame_callback(
-        self,
-        owner: QObject,
-        callback: Callable[[], None],
-    ) -> None:
-        """Coalesce owner work into the next shared visual frame."""
-
-        if not shiboken6.isValid(owner):
+    def queue_visual_frame_callback(self, owner: QObject, callback: Callable[[], None]) -> None:
+        if not _register_pending_visual_frame_callback(self._pending_visual_frame_callbacks, owner, callback):
             return
-        if owner in self._pending_visual_frame_callbacks:
-            _, connection = self._pending_visual_frame_callbacks[owner]
-            self._pending_visual_frame_callbacks[owner] = (callback, connection)
-        else:
-            connection = owner.destroyed.connect(
-                partial(self._drop_pending_visual_frame_callback, owner)
-            )
-            self._pending_visual_frame_callbacks[owner] = (callback, connection)
-        flash_trace(
-            "visual_frame.callback_queued",
-            owner=type(owner).__qualname__,
-            pending=len(self._pending_visual_frame_callbacks),
-            active_flashes=len(self._playbacks),
-        )
-
+        flash_trace("visual_frame.callback_queued", owner=type(owner).__qualname__, pending=len(self._pending_visual_frame_callbacks), active_flashes=len(self._playbacks))
         if self._playbacks or self._pending_flash_keys or self._active_windows:
             self._start_timer()
             return
-
         if self._visual_frame_callback_flush_scheduled:
             return
         self._visual_frame_callback_flush_scheduled = True
@@ -2698,17 +2701,8 @@ class _GlobalFlashCoordinator(QObject):
 
     @Slot()
     def _flush_visual_frame_callbacks(self) -> None:
-        entries = tuple(self._pending_visual_frame_callbacks.items())
-        self._pending_visual_frame_callbacks.clear()
         self._visual_frame_callback_flush_scheduled = False
-        for owner, (callback, connection) in entries:
-            if not shiboken6.isValid(owner):
-                continue
-            QObject.disconnect(connection)
-            try:
-                callback()
-            except Exception:
-                logger.exception("Visual frame callback failed")
+        _drain_pending_visual_frame_callbacks(self._pending_visual_frame_callbacks)
 
     def _schedule_pending_flash_flush(self) -> None:
         if self._pending_flash_flush_scheduled:
