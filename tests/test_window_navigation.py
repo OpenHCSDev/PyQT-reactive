@@ -145,7 +145,7 @@ def test_build_owned_readiness_does_not_spend_poll_retry_budget(qapp) -> None:
         field_path="nested.value",
     )
     driver = BuildOwnedDriver()
-    WindowManager._navigation_retry_counts[id(request)] = 4
+    WindowManager._navigation_retry_counts[request] = 4
 
     try:
         assert WindowManager._schedule_navigation_retry(
@@ -153,10 +153,10 @@ def test_build_owned_readiness_does_not_spend_poll_retry_budget(qapp) -> None:
             driver,
             lambda: None,
         )
-        assert id(request) not in WindowManager._navigation_retry_counts
+        assert request not in WindowManager._navigation_retry_counts
         assert len(driver.callbacks) == 1
     finally:
-        WindowManager._navigation_retry_counts.pop(id(request), None)
+        WindowManager._clear_navigation_retry(request)
         window.close()
 
 
@@ -342,3 +342,41 @@ def test_scrollable_terminal_exposure_uses_actual_target_viewport(qtbot):
     assert completed[0].executed
     assert completed[0].target_exposed is True
     assert owner.scroll_area.verticalScrollBar().value() > 0
+
+
+def test_navigation_retry_clears_when_window_destroyed_before_tick(qapp) -> None:
+    import shiboken6
+    from PySide6.QtWidgets import QWidget
+
+    from pyqt_reactive.services.window_manager import WindowManager
+    from pyqt_reactive.services.window_navigation import (
+        RegisteredWindowNavigationReadiness,
+        RegisteredWindowNavigationRequest,
+        WindowNavigationDriver,
+    )
+
+    class WaitingDriver(WindowNavigationDriver):
+        def readiness(self, request):
+            del request
+            return RegisteredWindowNavigationReadiness(
+                window_alive=True,
+                needs_wait=True,
+                wait_reason="layout_pending",
+            )
+
+    fired = []
+    window = QWidget()
+    request = RegisteredWindowNavigationRequest(
+        window=window,
+        requested_scope_id="transient_scope",
+        field_path="alpha",
+    )
+    assert WindowManager._schedule_navigation_retry(
+        request,
+        WaitingDriver(),
+        lambda: fired.append(True),
+    )
+    assert WindowManager._navigation_retry_counts[request] == 1
+    shiboken6.delete(window)
+    assert request not in WindowManager._navigation_retry_counts
+    assert fired == []

@@ -37,6 +37,7 @@ import re
 from objectstate import DottedFieldPath
 from pyqt_reactive.protocols.widget_protocols import FlashMaskRectProvider
 from PySide6.QtCore import (
+    QMetaObject,
     QCoreApplication,
     QMetaMethod,
     QObject,
@@ -2393,7 +2394,7 @@ class _GlobalFlashCoordinator(QObject):
         self._tick_count = 0
         self._pending_flash_keys: dict[str, None] = {}
         self._pending_flash_flush_scheduled = False
-        self._pending_visual_frame_callbacks: Dict[int, Callable[[], None]] = {}
+        self._pending_visual_frame_callbacks: dict[QObject, tuple[Callable[[], None], QMetaObject.Connection]] = {}
         self._visual_frame_callback_flush_scheduled = False
         # Pending registrations (widgets not in window hierarchy at registration time)
         self._pending_registrations: list[_PendingRegistration] = []
@@ -2651,6 +2652,13 @@ class _GlobalFlashCoordinator(QObject):
             + len(self._pending_visual_frame_callbacks)
         )
 
+    def _drop_pending_visual_frame_callback(
+        self,
+        owner: QObject,
+        _destroyed: QObject | None = None,
+    ) -> None:
+        self._pending_visual_frame_callbacks.pop(owner, None)
+
     def queue_visual_frame_callback(
         self,
         owner: QObject,
@@ -2658,7 +2666,16 @@ class _GlobalFlashCoordinator(QObject):
     ) -> None:
         """Coalesce owner work into the next shared visual frame."""
 
-        self._pending_visual_frame_callbacks[id(owner)] = callback
+        if not shiboken6.isValid(owner):
+            return
+        if owner in self._pending_visual_frame_callbacks:
+            _, connection = self._pending_visual_frame_callbacks[owner]
+            self._pending_visual_frame_callbacks[owner] = (callback, connection)
+        else:
+            connection = owner.destroyed.connect(
+                partial(self._drop_pending_visual_frame_callback, owner)
+            )
+            self._pending_visual_frame_callbacks[owner] = (callback, connection)
         flash_trace(
             "visual_frame.callback_queued",
             owner=type(owner).__qualname__,
@@ -2681,10 +2698,13 @@ class _GlobalFlashCoordinator(QObject):
 
     @Slot()
     def _flush_visual_frame_callbacks(self) -> None:
-        callbacks = tuple(self._pending_visual_frame_callbacks.values())
+        entries = tuple(self._pending_visual_frame_callbacks.items())
         self._pending_visual_frame_callbacks.clear()
         self._visual_frame_callback_flush_scheduled = False
-        for callback in callbacks:
+        for owner, (callback, connection) in entries:
+            if not shiboken6.isValid(owner):
+                continue
+            QObject.disconnect(connection)
             try:
                 callback()
             except Exception:

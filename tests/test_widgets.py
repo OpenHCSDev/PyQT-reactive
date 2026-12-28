@@ -3656,3 +3656,23 @@ def test_nested_dispatch_uses_one_state_address_for_mutation_and_signals(qapp, r
     finally:
         root.deleteLater()
         ObjectStateRegistry.clear()
+
+
+def test_visual_frame_callbacks_skip_destroyed_owner(qapp, qtbot) -> None:
+    import shiboken6
+    from PySide6.QtCore import QObject
+
+    from pyqt_reactive.animation import queue_visual_frame_callback
+    from pyqt_reactive.animation.flash_mixin import _GlobalFlashCoordinator
+
+    coordinator = _GlobalFlashCoordinator.get()
+    dead_owner = QObject()
+    live_owner = QObject()
+    calls: list[str] = []
+
+    queue_visual_frame_callback(dead_owner, lambda: calls.append("dead"))
+    queue_visual_frame_callback(live_owner, lambda: calls.append("live"))
+    shiboken6.delete(dead_owner)
+    assert dead_owner not in coordinator._pending_visual_frame_callbacks
+
+    qtbot.waitUntil(lambda: calls == ["live"])

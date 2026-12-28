@@ -1,3 +1,4 @@
+from functools import partial
 """Global window registry for scoped singleton windows with navigation support.
 
 Ensures only one window per scope_id exists at a time and provides navigation
@@ -32,10 +33,11 @@ from enum import Enum
 from typing import TYPE_CHECKING, TypeVar
 
 import shiboken6
-from PySide6.QtCore import QRect, QTimer
+from PySide6.QtCore import QMetaObject, QObject, QRect, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMainWindow, QWidget
 
+from pyqt_reactive.core.deferred_callback import DeferredCallback
 from pyqt_reactive.services.window_navigation import (
     NullWindowNavigationDriver,
     RegisteredWindowNavigationRequest,
@@ -86,7 +88,8 @@ class WindowManager:
     _scoped_windows: dict[str, QWidget] = {}
     _navigation_drivers: dict[str, WindowNavigationDriver] = {}
     _code_document_drivers: dict[str, "WindowCodeDocumentDriver"] = {}
-    _navigation_retry_counts: dict[int, int] = {}
+    _navigation_retry_counts: dict[RegisteredWindowNavigationRequest, int] = {}
+    _navigation_retry_watchers: dict[RegisteredWindowNavigationRequest, QMetaObject.Connection] = {}
 
     @staticmethod
     def visible_top_level_windows() -> tuple[QWidget, ...]:
@@ -561,29 +564,57 @@ class WindowManager:
     _NAVIGATION_RETRY_DELAY_MS = 50
 
     @classmethod
+    def _on_navigation_window_destroyed(
+        cls,
+        request: RegisteredWindowNavigationRequest,
+        _destroyed: QObject | None = None,
+    ) -> None:
+        cls._navigation_retry_counts.pop(request, None)
+        cls._navigation_retry_watchers.pop(request, None)
+
+    @classmethod
+    def _clear_navigation_retry(
+        cls,
+        request: RegisteredWindowNavigationRequest,
+    ) -> None:
+        cls._navigation_retry_counts.pop(request, None)
+        if request in cls._navigation_retry_watchers:
+            connection = cls._navigation_retry_watchers.pop(request)
+            if shiboken6.isValid(request.window):
+                QObject.disconnect(connection)
+
+    @classmethod
     def _schedule_navigation_retry(
         cls,
         request: RegisteredWindowNavigationRequest,
         driver: WindowNavigationDriver,
         check_and_navigate: Callable[[], None],
     ) -> bool:
+        if not shiboken6.isValid(request.window):
+            cls._clear_navigation_retry(request)
+            return False
+
         def retry_after_build() -> None:
-            QTimer.singleShot(cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate)
+            if shiboken6.isValid(request.window):
+                DeferredCallback(request.window, cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate)
 
         if driver.register_readiness_callback(request, retry_after_build):
-            cls._navigation_retry_counts.pop(id(request), None)
+            cls._clear_navigation_retry(request)
             return True
 
-        navigation_key = id(request)
-        current_retry_count = cls._navigation_retry_counts.get(navigation_key, 0)
+        current_retry_count = cls._navigation_retry_counts[request] if request in cls._navigation_retry_counts else 0
         if current_retry_count >= cls._MAX_NAVIGATION_RETRIES:
             logger.warning("[WINDOW_MGR] Max retries reached for navigation")
             return False
 
+        if request not in cls._navigation_retry_watchers:
+            cls._navigation_retry_watchers[request] = request.window.destroyed.connect(
+                partial(cls._on_navigation_window_destroyed, request)
+            )
         next_retry_count = current_retry_count + 1
-        cls._navigation_retry_counts[navigation_key] = next_retry_count
+        cls._navigation_retry_counts[request] = next_retry_count
         logger.debug("[WINDOW_MGR] Scheduling navigation retry attempt %s", next_retry_count)
-        QTimer.singleShot(cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate)
+        DeferredCallback(request.window, cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate)
         return True
 
     @classmethod
@@ -604,13 +635,19 @@ class WindowManager:
         """
         driver = navigation_driver
         finished = False
+        destroyed_connection: QMetaObject.Connection | None = None
 
         def finish(result: RegisteredWindowNavigationCompletion):
-            nonlocal finished
+            nonlocal finished, destroyed_connection
             if finished:
                 return
             finished = True
-            cls._navigation_retry_counts.pop(id(request), None)
+            if destroyed_connection is not None:
+                conn = destroyed_connection
+                destroyed_connection = None
+                if shiboken6.isValid(request.window):
+                    QObject.disconnect(conn)
+            cls._clear_navigation_retry(request)
             if completed is not None:
                 completed(result)
 
@@ -663,8 +700,16 @@ class WindowManager:
             else:
                 finish(RegisteredWindowNavigationCompletion(True, exposure))
 
-        # Step 1: Defer to after current event loop (ensures window is at least shown)
-        QTimer.singleShot(0, _check_and_navigate)
+        # Step 1: Defer to after current event loop while bound to the window's native lifetime
+        if not shiboken6.isValid(request.window):
+            finish(RegisteredWindowNavigationCompletion(False, window_alive=False))
+            return
+        destroyed_connection = request.window.destroyed.connect(
+            lambda _obj=None: finish(
+                RegisteredWindowNavigationCompletion(False, window_alive=False)
+            )
+        )
+        DeferredCallback(request.window, 0, _check_and_navigate)
 
     @classmethod
     def register(
