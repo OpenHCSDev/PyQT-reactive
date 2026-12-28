@@ -156,7 +156,7 @@ def test_build_owned_readiness_does_not_spend_poll_retry_budget(qapp) -> None:
         assert request not in WindowManager._navigation_retry_counts
         assert len(driver.callbacks) == 1
     finally:
-        WindowManager._clear_navigation_retry(request)
+        WindowManager._navigation_retry_counts.pop(request, None)
         window.close()
 
 

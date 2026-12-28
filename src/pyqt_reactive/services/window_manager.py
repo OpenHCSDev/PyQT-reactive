@@ -100,6 +100,91 @@ def _record_tracked_navigation_retry(
     return current + 1
 
 
+def _run_deferred_window_navigation(
+    request: RegisteredWindowNavigationRequest,
+    navigation_driver: WindowNavigationDriver,
+    completed: Callable[[RegisteredWindowNavigationCompletion], None] | None = None,
+) -> None:
+    """Deferred navigation bound to the target window lifetime."""
+    driver = navigation_driver
+    finished = False
+    destroyed_connection: QMetaObject.Connection | None = None
+
+    def finish(result: RegisteredWindowNavigationCompletion):
+        nonlocal finished, destroyed_connection
+        if finished:
+            return
+        finished = True
+        if destroyed_connection is not None:
+            conn = destroyed_connection
+            destroyed_connection = None
+            if shiboken6.isValid(request.window):
+                QObject.disconnect(conn)
+        _clear_tracked_navigation_retry(WindowManager._navigation_retry_counts, WindowManager._navigation_retry_watchers, request)
+        if completed is not None:
+            completed(result)
+
+    def _check_and_navigate():
+        """Check if widgets are ready, navigate or schedule retry."""
+        if finished:
+            return
+        try:
+            request.window.windowTitle()
+        except RuntimeError:
+            logger.debug("[WINDOW_MGR] Window deleted during deferred navigation")
+            finish(RegisteredWindowNavigationCompletion(False, window_alive=False))
+            return
+
+        try:
+            readiness = driver.readiness(request)
+        except Exception as exc:
+            finish(RegisteredWindowNavigationCompletion(False, error=exc))
+            return
+        if not readiness.window_alive:
+            finish(RegisteredWindowNavigationCompletion(False, window_alive=False))
+            return
+        if readiness.needs_wait:
+            scheduled = WindowManager._schedule_navigation_retry(
+                request,
+                driver,
+                _check_and_navigate,
+            )
+            if scheduled:
+                logger.debug(
+                    "[WINDOW_MGR] Registered navigation retry (wait_reason=%s)",
+                    readiness.wait_reason,
+                )
+            else:
+                finish(RegisteredWindowNavigationCompletion(
+                    False, wait_reason=readiness.wait_reason,
+                ))
+            return
+
+        try:
+            if not driver.accepts(request):
+                finish(RegisteredWindowNavigationCompletion(
+                    False, error=ValueError("Navigation target is no longer accepted."),
+                ))
+                return
+            driver.execute(request)
+            exposure = driver.target_exposed(request)
+        except Exception as exc:
+            finish(RegisteredWindowNavigationCompletion(False, error=exc))
+        else:
+            finish(RegisteredWindowNavigationCompletion(True, exposure))
+
+    # Step 1: Defer to after current event loop while bound to the window's native lifetime
+    if not shiboken6.isValid(request.window):
+        finish(RegisteredWindowNavigationCompletion(False, window_alive=False))
+        return
+    destroyed_connection = request.window.destroyed.connect(
+        lambda _obj=None: finish(
+            RegisteredWindowNavigationCompletion(False, window_alive=False)
+        )
+    )
+    DeferredCallback(request.window, 0, _check_and_navigate)
+
+
 class WindowManager:
     """Global registry for scoped windows with navigation support.
 
@@ -592,9 +677,6 @@ class WindowManager:
     _MAX_NAVIGATION_RETRIES = 10
     _NAVIGATION_RETRY_DELAY_MS = 50
 
-    @classmethod
-    def _clear_navigation_retry(cls, request: RegisteredWindowNavigationRequest) -> None:
-        _clear_tracked_navigation_retry(cls._navigation_retry_counts, cls._navigation_retry_watchers, request)
 
     @classmethod
     def _schedule_navigation_retry(
@@ -604,13 +686,13 @@ class WindowManager:
         check_and_navigate: Callable[[], None],
     ) -> bool:
         if not shiboken6.isValid(request.window):
-            cls._clear_navigation_retry(request)
+            _clear_tracked_navigation_retry(cls._navigation_retry_counts, cls._navigation_retry_watchers, request)
             return False
         if driver.register_readiness_callback(
             request,
             lambda: DeferredCallback(request.window, cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate) if shiboken6.isValid(request.window) else None,
         ):
-            cls._clear_navigation_retry(request)
+            _clear_tracked_navigation_retry(cls._navigation_retry_counts, cls._navigation_retry_watchers, request)
             return True
         next_retry = _record_tracked_navigation_retry(
             cls._navigation_retry_counts, cls._navigation_retry_watchers, request, cls._MAX_NAVIGATION_RETRIES,
@@ -628,84 +710,7 @@ class WindowManager:
         navigation_driver: WindowNavigationDriver,
         completed: Callable[[RegisteredWindowNavigationCompletion], None] | None = None,
     ) -> None:
-        """Deferred navigation bound to the target window lifetime."""
-        driver = navigation_driver
-        finished = False
-        destroyed_connection: QMetaObject.Connection | None = None
-
-        def finish(result: RegisteredWindowNavigationCompletion):
-            nonlocal finished, destroyed_connection
-            if finished:
-                return
-            finished = True
-            if destroyed_connection is not None:
-                conn = destroyed_connection
-                destroyed_connection = None
-                if shiboken6.isValid(request.window):
-                    QObject.disconnect(conn)
-            cls._clear_navigation_retry(request)
-            if completed is not None:
-                completed(result)
-
-        def _check_and_navigate():
-            """Check if widgets are ready, navigate or schedule retry."""
-            if finished:
-                return
-            try:
-                request.window.windowTitle()
-            except RuntimeError:
-                logger.debug("[WINDOW_MGR] Window deleted during deferred navigation")
-                finish(RegisteredWindowNavigationCompletion(False, window_alive=False))
-                return
-
-            try:
-                readiness = driver.readiness(request)
-            except Exception as exc:
-                finish(RegisteredWindowNavigationCompletion(False, error=exc))
-                return
-            if not readiness.window_alive:
-                finish(RegisteredWindowNavigationCompletion(False, window_alive=False))
-                return
-            if readiness.needs_wait:
-                scheduled = cls._schedule_navigation_retry(
-                    request,
-                    driver,
-                    _check_and_navigate,
-                )
-                if scheduled:
-                    logger.debug(
-                        "[WINDOW_MGR] Registered navigation retry (wait_reason=%s)",
-                        readiness.wait_reason,
-                    )
-                else:
-                    finish(RegisteredWindowNavigationCompletion(
-                        False, wait_reason=readiness.wait_reason,
-                    ))
-                return
-
-            try:
-                if not driver.accepts(request):
-                    finish(RegisteredWindowNavigationCompletion(
-                        False, error=ValueError("Navigation target is no longer accepted."),
-                    ))
-                    return
-                driver.execute(request)
-                exposure = driver.target_exposed(request)
-            except Exception as exc:
-                finish(RegisteredWindowNavigationCompletion(False, error=exc))
-            else:
-                finish(RegisteredWindowNavigationCompletion(True, exposure))
-
-        # Step 1: Defer to after current event loop while bound to the window's native lifetime
-        if not shiboken6.isValid(request.window):
-            finish(RegisteredWindowNavigationCompletion(False, window_alive=False))
-            return
-        destroyed_connection = request.window.destroyed.connect(
-            lambda _obj=None: finish(
-                RegisteredWindowNavigationCompletion(False, window_alive=False)
-            )
-        )
-        DeferredCallback(request.window, 0, _check_and_navigate)
+        _run_deferred_window_navigation(request, navigation_driver, completed)
 
     @classmethod
     def register(
