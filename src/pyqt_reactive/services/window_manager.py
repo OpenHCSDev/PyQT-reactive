@@ -71,6 +71,11 @@ class WindowLookupResult:
         return self.status is WindowLookupStatus.PRESENT and self.window is not None
 
 
+def _defer_if_window_valid(window: QWidget, delay_ms: int, callback: Callable[[], None]) -> None:
+    if shiboken6.isValid(window):
+        DeferredCallback(window, delay_ms, callback)
+
+
 def _clear_tracked_navigation_retry(
     counts: dict[RegisteredWindowNavigationRequest, int],
     watchers: dict[RegisteredWindowNavigationRequest, QMetaObject.Connection],
@@ -138,6 +143,7 @@ def _run_deferred_window_navigation(
         try:
             readiness = driver.readiness(request)
         except Exception as exc:
+            logger.debug("[WINDOW_MGR] Navigation failed", exc_info=True)
             finish(RegisteredWindowNavigationCompletion(False, error=exc))
             return
         if not readiness.window_alive:
@@ -169,6 +175,7 @@ def _run_deferred_window_navigation(
             driver.execute(request)
             exposure = driver.target_exposed(request)
         except Exception as exc:
+            logger.debug("[WINDOW_MGR] Navigation failed", exc_info=True)
             finish(RegisteredWindowNavigationCompletion(False, error=exc))
         else:
             finish(RegisteredWindowNavigationCompletion(True, exposure))
@@ -690,7 +697,7 @@ class WindowManager:
             return False
         if driver.register_readiness_callback(
             request,
-            lambda: DeferredCallback(request.window, cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate) if shiboken6.isValid(request.window) else None,
+            partial(_defer_if_window_valid, request.window, cls._NAVIGATION_RETRY_DELAY_MS, check_and_navigate),
         ):
             _clear_tracked_navigation_retry(cls._navigation_retry_counts, cls._navigation_retry_watchers, request)
             return True
