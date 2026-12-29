@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from formbridge.remote_host import (
@@ -194,7 +195,8 @@ def test_qt_host_switcher_lists_merges_forgets_and_submits_addresses(
         address="100.64.0.10",
     )
     held_path = host.profile_store().hold_for_peer("lab-a100", "100.64.0.10", saved_profile)
-    assert (held_path.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (held_path.stat().st_mode & 0o777) == 0o600
 
     switcher = QtHostSwitcher(host, color_scheme=ColorScheme())
     assert isinstance(switcher.address_input, QtHostAddress)
@@ -332,7 +334,8 @@ def test_qt_host_switcher_remediation_clipboard_offer_and_inline_profile_paste(
     assert len(host.opened_paths) == 1
     saved_file = host.opened_paths[0]
     assert saved_file.is_file()
-    assert (saved_file.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (saved_file.stat().st_mode & 0o777) == 0o600
     assert switcher.isHidden()
 
     # 3. Direct OfferedPeerProfile persists 0o600 and opens via _AskedPeerOutcomes MroDispatch
@@ -354,7 +357,8 @@ def test_qt_host_switcher_remediation_clipboard_offer_and_inline_profile_paste(
     )
     assert isinstance(offered_path, Path)
     assert offered_path.is_file()
-    assert (offered_path.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (offered_path.stat().st_mode & 0o777) == 0o600
     assert switcher.isHidden()
 
 
