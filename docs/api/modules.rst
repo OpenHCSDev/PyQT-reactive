@@ -35,7 +35,7 @@ trees. ``pyqt_reactive.protocols`` contains host-adapter ABCs.
 Widgets, theming, and animation
 -------------------------------
 
-Reusable widgets live under ``pyqt_reactive.widgets``. ``ColorScheme`` and
+Reusable widgets live under ``pyqt_reactive.widgets`` (including inline remote host switching and nominal refusal remediation in ``pyqt_reactive.widgets.shared.remote_host_switcher``). ``ColorScheme`` and
 ``StyleSheetGenerator`` live under ``pyqt_reactive.theming``. Flash and visual
 update mechanics live under ``pyqt_reactive.animation``.
 

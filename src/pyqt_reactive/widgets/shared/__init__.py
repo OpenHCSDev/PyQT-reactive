@@ -167,6 +167,34 @@ _EXPORTS = {
         "pyqt_reactive.widgets.shared.zmq_server_browser_widget",
         "ZMQServerBrowserWidgetABC",
     ),
+    "BrowserHostSwitching": (
+        "pyqt_reactive.widgets.shared.remote_host_switcher",
+        "BrowserHostSwitching",
+    ),
+    "DisabledBrowserHostSwitching": (
+        "pyqt_reactive.widgets.shared.remote_host_switcher",
+        "DisabledBrowserHostSwitching",
+    ),
+    "EnabledBrowserHostSwitching": (
+        "pyqt_reactive.widgets.shared.remote_host_switcher",
+        "EnabledBrowserHostSwitching",
+    ),
+    "QtHostAddress": (
+        "pyqt_reactive.widgets.shared.remote_host_switcher",
+        "QtHostAddress",
+    ),
+    "QtProfilePastePanel": (
+        "pyqt_reactive.widgets.shared.remote_host_switcher",
+        "QtProfilePastePanel",
+    ),
+    "QtHostPickerHost": (
+        "pyqt_reactive.widgets.shared.remote_host_switcher",
+        "QtHostPickerHost",
+    ),
+    "QtHostSwitcher": (
+        "pyqt_reactive.widgets.shared.remote_host_switcher",
+        "QtHostSwitcher",
+    ),
 }
 
 __all__ = [

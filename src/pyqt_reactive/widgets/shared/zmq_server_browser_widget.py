@@ -4,27 +4,13 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, ABCMeta, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from functools import partialmethod
 from pathlib import Path
 
-from objectstate import spawn_thread_with_context
-from PySide6.QtCore import Qt, QTimer, Signal, Slot
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QMessageBox,
-    QTreeWidget,
-    QTreeWidgetItem,
-    QWidget,
-)
-from zmqruntime import EndpointShutdownMode
-from zmqruntime.shutdown import EndpointShutdownService
-from zmqruntime.startup import (
-    EndpointStartupPresentationTarget,
-    EndpointStartupStatus,
-)
-
+from formbridge.remote_host import LocalHostRow
 from formbridge.services.coalesced_scan_requests import CoalescedScanRequests
+from formbridge.services.tree_item_key import TreeItemKeyProviderABC
 from formbridge.services.zmq_server_info import BaseServerInfo
 from formbridge.services.zmq_server_scan_service import (
     EndpointObservationAuthority,
@@ -34,14 +20,32 @@ from formbridge.services.zmq_server_scan_service import (
     StartingEndpointObservation,
     ZMQServerScanService,
 )
+from objectstate import spawn_thread_with_context
+from PySide6.QtCore import Qt, QTimer, Signal, Slot
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QMessageBox,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QWidget,
+)
+from zmqruntime import EndpointShutdownMode, TransportMode
+from zmqruntime.shutdown import EndpointShutdownService
+from zmqruntime.startup import (
+    EndpointStartupPresentationTarget,
+    EndpointStartupStatus,
+)
+
 from pyqt_reactive.theming import ColorScheme
 from pyqt_reactive.widgets.shared.button_panel import ButtonPanel
 from pyqt_reactive.widgets.shared.manager_ui_scaffold import (
     create_manager_header,
     setup_vertical_manager_layout,
 )
-from collections.abc import Iterable, Iterator
-from formbridge.services.tree_item_key import TreeItemKeyProviderABC
+from pyqt_reactive.widgets.shared.remote_host_switcher import (
+    BrowserHostSwitching,
+    QtHostPickerHost,
+)
 
 
 class TreeRebuildCoordinator:
@@ -51,7 +55,7 @@ class TreeRebuildCoordinator:
         self._state_adapter = state_adapter
 
     @classmethod
-    def default(cls) -> "TreeRebuildCoordinator":
+    def default(cls) -> TreeRebuildCoordinator:
         """Build the default dict-payload tree rebuild coordinator."""
         return cls(TreeStateAdapter.default())
 
@@ -62,9 +66,6 @@ class TreeRebuildCoordinator:
         rebuild_fn()
         self._state_adapter.restore_expansion_state(tree, expansion_state)
         self._state_adapter.restore_selected_keys(tree, selected_keys)
-
-
-
 
 
 class TypedPayloadTreeItemKeyBuilder:
@@ -219,12 +220,18 @@ class ZMQServerBrowserWidgetABC(QWidget, ABC, metaclass=_CombinedMeta):
         title: str,
         color_scheme: ColorScheme,
         scan_service: ZMQServerScanService,
+        host_picker: QtHostPickerHost | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
 
         self.title = title
         self.color_scheme = color_scheme
+        self.host_switching: BrowserHostSwitching = BrowserHostSwitching.from_optional(
+            host_picker,
+            color_scheme=color_scheme,
+            owner=self,
+        )
         self._endpoint_authority = EndpointObservationAuthority(
             scan_service,
             tuple(ports_to_scan),
@@ -259,6 +266,7 @@ class ZMQServerBrowserWidgetABC(QWidget, ABC, metaclass=_CombinedMeta):
         if not self._lifecycle_state.begin_cleanup():
             return
 
+        self.host_switching.cleanup()
         if self.refresh_timer is not None:
             self.refresh_timer.stop()
             self.refresh_timer.deleteLater()
@@ -301,13 +309,11 @@ class ZMQServerBrowserWidgetABC(QWidget, ABC, metaclass=_CombinedMeta):
         setup_vertical_manager_layout(
             owner=self,
             header=header,
-            top_widget=self.server_tree,
+            top_widget=self.host_switching.wrap_top_widget(self.server_tree),
             bottom_widget=button_panel,
         )
 
-        self.server_tree.setStyleSheet(
-            self.color_scheme.styles.generate_tree_widget_style()
-            + """
+        self.server_tree.setStyleSheet(self.color_scheme.styles.generate_tree_widget_style() + """
             QTreeWidget::item {
                 padding: 1px 0px 1px 0px;
             }
@@ -315,8 +321,7 @@ class ZMQServerBrowserWidgetABC(QWidget, ABC, metaclass=_CombinedMeta):
                 margin: 0px;
                 padding: 0px;
             }
-            """
-        )
+            """)
 
     def _create_header(self) -> QWidget:
         header_parts = create_manager_header(
@@ -325,6 +330,7 @@ class ZMQServerBrowserWidgetABC(QWidget, ABC, metaclass=_CombinedMeta):
             enable_status_scrolling=False,
         )
         self.manager_header = header_parts
+        self.host_switching.install_header(header_parts)
         return header_parts.header
 
     def _create_button_panel(self) -> QWidget:
@@ -367,6 +373,45 @@ class ZMQServerBrowserWidgetABC(QWidget, ABC, metaclass=_CombinedMeta):
             return
         self._commit_endpoint_authority(transition)
         self.refresh_servers()
+
+    def toggle_host_switcher(self) -> None:
+        """Show or hide the inline EGL-safe host switcher when configured."""
+        self.host_switching.toggle()
+
+    def local_host_row(
+        self,
+        *,
+        title: str = "This machine",
+        unit_label: str = "live servers",
+    ) -> LocalHostRow:
+        """Project the current local endpoint snapshot into a ``LocalHostRow``."""
+        return LocalHostRow.from_endpoint_snapshot(
+            self.endpoint_snapshot,
+            title=title,
+            unit_label=unit_label,
+        )
+
+    def switch_scan_host(
+        self,
+        *,
+        host: str,
+        ports_to_scan: Sequence[int] = (),
+        transport_mode: TransportMode = TransportMode.TCP,
+    ) -> None:
+        """Retarget endpoint scanning onto ``host`` and refresh immediately."""
+        current = self._scan_service
+        replacement_service = ZMQServerScanService(
+            config=current.config,
+            host=host,
+            transport_mode=transport_mode,
+            timeout_ms=current.timeout_ms,
+            max_workers=current.max_workers,
+        )
+        effective_ports = list(ports_to_scan or self._scan_ports)
+        self.replace_scan_declaration(
+            scan_service=replacement_service,
+            ports_to_scan=effective_ports,
+        )
 
     @property
     def _scan_service(self) -> ZMQServerScanService:
