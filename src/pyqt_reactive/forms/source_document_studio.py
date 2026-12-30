@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-from typing import TypeVar
-
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -15,11 +13,9 @@ from formbridge.forms.source_document_studio import (
     DEFAULT_STUDIO_STREAM_PORT,
     EndpointStateHostController,
     SourceDocumentController,
-    SourceDocumentStudioUiMixin,
+    SourceDocumentStudioView,
 )
 from pycodify import SourceDocument
-
-DocT = TypeVar("DocT", bound=SourceDocument)
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
@@ -79,12 +75,12 @@ class QtEndpointHostPicker(QObject, QtHostPickerHost, EndpointStateHostControlle
         QtHostPickerHost.show_host_warning(self, message, title=title)
 
 
-class QtSourceDocumentStudioWindow(SourceDocumentStudioUiMixin[DocT], QMainWindow):
+class QtSourceDocumentStudioWindow(SourceDocumentStudioView, QMainWindow):
     """Reusable PySide6 Studio window over any ``SourceDocumentController``."""
 
     def __init__(
         self,
-        controller: SourceDocumentController[DocT],
+        controller: SourceDocumentController,
         *,
         pages: Sequence[FormPage],
         window_title: str,
@@ -162,12 +158,7 @@ class QtSourceDocumentStudioWindow(SourceDocumentStudioUiMixin[DocT], QMainWindo
         splitter.setSizes([580, 640])
         self.setCentralWidget(splitter)
 
-        self.controller.on_document_changed(self._on_document_updated)
-        self.sync_view_from_state()
-
-    def _on_document_updated(self, _doc: SourceDocument) -> None:
-        self.sync_view_from_state()
-        self.set_status_banner(self.host_picker.last_status)
+        self.bind_studio_state()
 
     def toggle_host_switcher(self) -> None:
         next_visible = not self.host_switcher.isVisible()
