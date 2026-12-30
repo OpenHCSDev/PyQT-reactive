@@ -385,11 +385,9 @@ class ZMQServerBrowserWidgetABC(QWidget, ABC, metaclass=_CombinedMeta):
         unit_label: str = "live servers",
     ) -> LocalHostRow:
         """Project the current local endpoint snapshot into a ``LocalHostRow``."""
-        return LocalHostRow.from_endpoint_snapshot(
-            self.endpoint_snapshot,
-            title=title,
-            unit_label=unit_label,
-        )
+        live_count = len(self.endpoint_snapshot.responses)
+        detail = f"{live_count} {unit_label}" if live_count > 0 else ""
+        return LocalHostRow(title=title, detail=detail)
 
     def switch_scan_host(
         self,
