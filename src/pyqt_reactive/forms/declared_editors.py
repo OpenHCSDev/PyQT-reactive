@@ -6,6 +6,9 @@ native Qt control from PySide6. Adding a kind is adding a class (Prop 4.2).
 
 from __future__ import annotations
 
+from pathlib import PurePath
+from shiboken6 import isValid
+
 from abc import abstractmethod
 from collections.abc import Iterable
 from enum import Enum
@@ -23,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from formbridge.forms.declared_fields import Multiline
 from formbridge.forms.value_editing import (
+    BooleanEditing,
     ChoicesEditing,
     ControlConstruction,
     EnumEditing,
@@ -46,6 +50,9 @@ class QtValueEditor(ValueEditing):
     ``__init_subclass__`` would swallow it.
     """
 
+    def is_live(self) -> bool:
+        return isValid(self)
+
     feedback_changed = Signal(str)
 
     def display_feedback(self, text: str) -> None:
@@ -61,7 +68,7 @@ class QtValueEditor(ValueEditing):
         """Repaint the control from the field's current value."""
 
 
-class QtBoolEditor(ControlConstruction, QtValueEditor, QCheckBox, metaclass=PyQtWidgetMeta, shows=(bool,)):
+class QtBoolEditor(BooleanEditing, ControlConstruction, QtValueEditor, QCheckBox, metaclass=PyQtWidgetMeta, shows=(bool,)):
 
     def control_arguments(self) -> dict[str, object]:
         return {}
@@ -73,13 +80,13 @@ class QtBoolEditor(ControlConstruction, QtValueEditor, QCheckBox, metaclass=PyQt
     def _on_toggled(self, checked: bool) -> None:
         self.send(checked)
 
-    def paint(self) -> None:
+    def paint_checked(self, checked: bool) -> None:
         self.blockSignals(True)
-        self.setChecked(bool(self.field.value))
+        self.setChecked(checked)
         self.blockSignals(False)
 
 
-class QtLineEditor(LineEditing, ControlConstruction, QtValueEditor, QLineEdit, metaclass=PyQtWidgetMeta):
+class QtLineEditor(LineEditing, ControlConstruction, QtValueEditor, QLineEdit, metaclass=PyQtWidgetMeta, shows=(PurePath, tuple, list)):
 
     def control_arguments(self) -> dict[str, object]:
         return {}
@@ -90,20 +97,6 @@ class QtLineEditor(LineEditing, ControlConstruction, QtValueEditor, QLineEdit, m
 
     def read_text(self) -> str:
         return self.text()
-
-    def finish(self) -> None:
-        """Commit the typed text: on Enter, on leaving the control, or when the form
-        finishes before it reads its values."""
-        text = self.read_text()
-        if text == self.value_text(self.field.value):
-            return
-        try:
-            value = self.read(text)
-        except (TypeError, ValueError) as error:
-            self.refuse(error)
-            self.paint()
-        else:
-            self.send(value)
 
     def paint(self) -> None:
         self.blockSignals(True)
@@ -224,9 +217,3 @@ class QtOptionalEditor(OptionalEditing, ControlConstruction, QtValueEditor, QWid
     def _on_held_changed(self, checked: bool) -> None:
         self.change_held(checked)
 
-    def paint(self) -> None:
-        held = self.field.value is not None
-        self.paint_held(held)
-        self._member_editor.setVisible(held)
-        if held:
-            self._member_editor.paint()
