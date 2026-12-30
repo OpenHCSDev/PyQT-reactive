@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from typing import TypeVar
+
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -16,6 +18,8 @@ from formbridge.forms.source_document_studio import (
     SourceDocumentStudioUiMixin,
 )
 from pycodify import SourceDocument
+
+DocT = TypeVar("DocT", bound=SourceDocument)
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
@@ -75,12 +79,12 @@ class QtEndpointHostPicker(QObject, QtHostPickerHost, EndpointStateHostControlle
         QtHostPickerHost.show_host_warning(self, message, title=title)
 
 
-class QtSourceDocumentStudioWindow(SourceDocumentStudioUiMixin, QMainWindow):
+class QtSourceDocumentStudioWindow(SourceDocumentStudioUiMixin[DocT], QMainWindow):
     """Reusable PySide6 Studio window over any ``SourceDocumentController``."""
 
     def __init__(
         self,
-        controller: SourceDocumentController[SourceDocument],
+        controller: SourceDocumentController[DocT],
         *,
         pages: Sequence[FormPage],
         window_title: str,
