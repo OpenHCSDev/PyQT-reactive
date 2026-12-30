@@ -13,6 +13,7 @@ from formbridge.forms.form_following import (
     FollowedMemberSequenceView,
     FollowedValueView,
     FollowingForm,
+    is_exact_member_instance,
 )
 from formbridge.forms.parameter_info_types import (
     DirectDataclassInfo,
@@ -150,7 +151,6 @@ class DeclaredGroup(
             layout.addWidget(part)
 
 
-
 class DeclaredMemberGroup(
     FollowedMemberGroupView,
     DeclaredPart,
@@ -178,7 +178,6 @@ class DeclaredMemberGroup(
         self.parts: list[DeclaredPart] = []
         self.rebuild_member_parts()
         self.selector.currentIndexChanged.connect(self._on_combo_changed)
-
 
     def sync_member_selector(self, active: type | None) -> None:
         self.selector.blockSignals(True)
@@ -219,7 +218,9 @@ class DeclaredMemberSequenceGroup(
     metaclass=PyQtWidgetMeta,
     shows=(MemberFamilySequenceInfo,),
 ):
-    """Homogeneous ``tuple[MemberFamily, ...]`` / ``list[MemberFamily]`` per-item polymorphic sub-forms."""
+    """Homogeneous ``tuple[MemberFamily, ...]`` / ``list[MemberFamily]`` per-item polymorphic sub-
+    forms.
+    """
 
     def __init__(self, field: DeclaredField, color_scheme: ColorScheme) -> None:
         super().__init__(field.label)
@@ -249,7 +250,6 @@ class DeclaredMemberSequenceGroup(
         self._item_callbacks: list[Callable[[set[str]], None]] = []
         self.rebuild_sequence_items()
 
-
     def _on_add_clicked(self) -> None:
         idx = self.add_selector.currentIndex()
         if idx >= 0:
@@ -270,12 +270,10 @@ class DeclaredMemberSequenceGroup(
             toolbar = QHBoxLayout(toolbar_box)
             toolbar.setContentsMargins(0, 0, 0, 0)
             type_combo = QComboBox(toolbar_box)
-            for label, member_cls in choices:
+            for c_idx, (label, member_cls) in enumerate(choices):
                 type_combo.addItem(label, userData=member_cls)
-            for c_idx in range(type_combo.count()):
-                if type_combo.itemData(c_idx) is type(item):
+                if is_exact_member_instance(item, member_cls):
                     type_combo.setCurrentIndex(c_idx)
-                    break
             type_combo.currentIndexChanged.connect(
                 lambda combo_idx, i=idx, cb=type_combo: self._on_item_type_changed(i, cb, combo_idx)
             )
@@ -333,7 +331,6 @@ class DeclaredForm(FollowingForm, QWidget):
             layout.addWidget(part)
         self.build_index()
         self.follow_state()
-
 
     def editor(self, path: DottedFieldPath) -> QtValueEditor:
         return self.values[path.value].editor  # type: ignore[return-value]

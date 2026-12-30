@@ -6,23 +6,11 @@ native Qt control from PySide6. Adding a kind is adding a class (Prop 4.2).
 
 from __future__ import annotations
 
-from pathlib import PurePath
-from shiboken6 import isValid
-
 from abc import abstractmethod
 from collections.abc import Iterable
 from enum import Enum
+from pathlib import PurePath
 from typing import Optional
-
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QLineEdit,
-    QTextEdit,
-    QVBoxLayout,
-    QWidget,
-)
 
 from formbridge.forms.declared_fields import Multiline
 from formbridge.forms.value_editing import (
@@ -36,8 +24,19 @@ from formbridge.forms.value_editing import (
     SelectEditing,
     ValueEditing,
 )
-from pyqt_reactive.protocols.widget_adapters import PyQtWidgetMeta
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QLineEdit,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 from python_introspect import AnnotationChoices
+from shiboken6 import isValid
+
+from pyqt_reactive.protocols.widget_adapters import PyQtWidgetMeta
 
 
 class QtValueEditor(ValueEditing):
@@ -68,8 +67,14 @@ class QtValueEditor(ValueEditing):
         """Repaint the control from the field's current value."""
 
 
-class QtBoolEditor(BooleanEditing, ControlConstruction, QtValueEditor, QCheckBox, metaclass=PyQtWidgetMeta, shows=(bool,)):
-
+class QtBoolEditor(
+    BooleanEditing,
+    ControlConstruction,
+    QtValueEditor,
+    QCheckBox,
+    metaclass=PyQtWidgetMeta,
+    shows=(bool,),
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -86,8 +91,14 @@ class QtBoolEditor(BooleanEditing, ControlConstruction, QtValueEditor, QCheckBox
         self.blockSignals(False)
 
 
-class QtLineEditor(LineEditing, ControlConstruction, QtValueEditor, QLineEdit, metaclass=PyQtWidgetMeta, shows=(PurePath, tuple, list)):
-
+class QtLineEditor(
+    LineEditing,
+    ControlConstruction,
+    QtValueEditor,
+    QLineEdit,
+    metaclass=PyQtWidgetMeta,
+    shows=(PurePath, tuple, list),
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -118,8 +129,14 @@ class QtStrEditor(QtLineEditor, shows=(str,)):
     pass
 
 
-class QtMultilineEditor(MultilineEditing, ControlConstruction, QtValueEditor, QTextEdit, metaclass=PyQtWidgetMeta, shows=(Multiline,)):
-
+class QtMultilineEditor(
+    MultilineEditing,
+    ControlConstruction,
+    QtValueEditor,
+    QTextEdit,
+    metaclass=PyQtWidgetMeta,
+    shows=(Multiline,),
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -139,8 +156,9 @@ class QtMultilineEditor(MultilineEditing, ControlConstruction, QtValueEditor, QT
             self.blockSignals(False)
 
 
-class QtSelectEditor(SelectEditing, ControlConstruction, QtValueEditor, QComboBox, metaclass=PyQtWidgetMeta):
-
+class QtSelectEditor(
+    SelectEditing, ControlConstruction, QtValueEditor, QComboBox, metaclass=PyQtWidgetMeta
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -172,7 +190,6 @@ class QtSelectEditor(SelectEditing, ControlConstruction, QtValueEditor, QComboBo
 
 
 class QtChoicesEditor(ChoicesEditing, QtSelectEditor, shows=(AnnotationChoices,)):
-
     def paint(self) -> None:
         self.blockSignals(True)
         self.clear()
@@ -186,8 +203,14 @@ class QtEnumEditor(EnumEditing, QtSelectEditor, shows=(Enum,)):
     pass
 
 
-class QtOptionalEditor(OptionalEditing, ControlConstruction, QtValueEditor, QWidget, metaclass=PyQtWidgetMeta, shows=(Optional,)):
-
+class QtOptionalEditor(
+    OptionalEditing,
+    ControlConstruction,
+    QtValueEditor,
+    QWidget,
+    metaclass=PyQtWidgetMeta,
+    shows=(Optional,),
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -216,4 +239,3 @@ class QtOptionalEditor(OptionalEditing, ControlConstruction, QtValueEditor, QWid
 
     def _on_held_changed(self, checked: bool) -> None:
         self.change_held(checked)
-
