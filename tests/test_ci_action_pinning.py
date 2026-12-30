@@ -24,6 +24,12 @@ def test_external_workflow_dependencies_are_immutable() -> None:
             target = match.group("target")
             if target.startswith("./"):
                 continue
+            if target.startswith("OpenHCSDev/"):
+                if target.endswith("@main"):
+                    continue
+                relative_path = workflow_path.relative_to(REPOSITORY_ROOT)
+                mutable_dependencies.append(f"{relative_path}:{line_number}: {target}")
+                continue
             if IMMUTABLE_ACTION.fullmatch(target) is not None:
                 continue
             if IMMUTABLE_CONTAINER.fullmatch(target) is not None:

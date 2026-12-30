@@ -12,7 +12,7 @@ from pathlib import Path
 from PySide6.QtCore import QFileSystemWatcher, QMargins, QObject, QTimer
 from PySide6.QtWidgets import QWidget
 
-from pyqt_reactive.android.environment import (
+from pyqt_reactive.android.runtime import (
     ANDROID_IME_INSET_FILE_ENV,
     LEGACY_TOAD_IME_INSET_FILE_ENV,
 )

@@ -22,7 +22,7 @@ from formbridge.remote_studio import (
     StudioRunStatusResult,
 )
 from PySide6.QtCore import QMargins, Qt
-from PySide6.QtGui import QFont, QImage
+from PySide6.QtGui import QFont, QGuiApplication, QImage, QSurfaceFormat
 from PySide6.QtWidgets import QApplication, QWidget
 from python_introspect.nominal import DeclaredRecord, FieldCodec
 from zmqruntime.remote_access import (
@@ -136,16 +136,20 @@ def test_apk_storage_layout_environment_and_profile_bootstrap(
     assert layout.cacert_path == app_dir.resolve() / "cacert.pem"
     assert layout.bundled_profile_path == app_dir.resolve() / "profile.json"
 
-    enter_apk_environment_at(layout, prepare_workers=False)
-    for speedup in PURE_PYTHON_SPEEDUP_ENV_FLAGS:
-        assert os.environ[f"{speedup}_NO_EXTENSIONS"] == "1"
-    assert os.environ["HOME"] == str(layout.home_dir)
-    assert os.environ["XDG_STATE_HOME"] == str(layout.state_dir)
-    assert os.environ["XDG_CONFIG_HOME"] == str(layout.config_dir)
-    assert layout.state_dir.is_dir()
-    assert layout.config_dir.is_dir()
-    assert layout.home_dir.is_dir()
-
+    saved_env = dict(os.environ)
+    try:
+        enter_apk_environment_at(layout, prepare_workers=False)
+        for speedup in PURE_PYTHON_SPEEDUP_ENV_FLAGS:
+            assert os.environ[f"{speedup}_NO_EXTENSIONS"] == "1"
+        assert os.environ["HOME"] == str(layout.home_dir)
+        assert os.environ["XDG_STATE_HOME"] == str(layout.state_dir)
+        assert os.environ["XDG_CONFIG_HOME"] == str(layout.config_dir)
+        assert layout.state_dir.is_dir()
+        assert layout.config_dir.is_dir()
+        assert layout.home_dir.is_dir()
+    finally:
+        os.environ.clear()
+        os.environ.update(saved_env)
     store = HeldUiProfiles(service_namespace="openhcs-test", state_root=layout.state_dir / "profiles")
     empty_outcome = bootstrap_bundled_profile(store, layout, now=1800000000.0)
     assert isinstance(empty_outcome, NoBundledProfile)
@@ -170,22 +174,30 @@ def test_apk_storage_layout_environment_and_profile_bootstrap(
     assert isinstance(held_outcome, OpenedHeldProfile)
     assert "100.64.0.22" in held_outcome.startup_label()
     assert held_outcome.profile.endpoint.host == "100.64.0.22"
-    assert (held_outcome.path.stat().st_mode & 0o777) == 0o600
+    if os.name != "nt":
+        assert (held_outcome.path.stat().st_mode & 0o777) == 0o600
 
 
 def test_android_lifecycle_dpi_and_ime_safe_area_watcher(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    whole_pixel_ratio()
-    configure_surface_format()
     app = _ensure_qapp()
-
-    px_font = QFont(app.font())
-    px_font.setPixelSize(18)
-    app.setFont(px_font)
-    fonts_in_points()
-    assert app.font().pointSizeF() > 0.0
+    orig_rounding = QGuiApplication.highDpiScaleFactorRoundingPolicy()
+    orig_surface = QSurfaceFormat.defaultFormat()
+    orig_font = QFont(app.font())
+    try:
+        whole_pixel_ratio()
+        configure_surface_format()
+        px_font = QFont(orig_font)
+        px_font.setPixelSize(18)
+        app.setFont(px_font)
+        fonts_in_points()
+        assert app.font().pointSizeF() > 0.0
+    finally:
+        app.setFont(orig_font)
+        QSurfaceFormat.setDefaultFormat(orig_surface)
+        QGuiApplication.setHighDpiScaleFactorRoundingPolicy(orig_rounding)
 
     states = settled_states(Qt.ApplicationState.ApplicationSuspended)
     assert states[0] == Qt.ApplicationState.ApplicationSuspended

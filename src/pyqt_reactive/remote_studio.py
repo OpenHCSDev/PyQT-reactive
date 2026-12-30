@@ -81,17 +81,14 @@ from zmqruntime.remote_access import (
 )
 from zmqruntime.transfer import TransferPayload
 
-from pyqt_reactive.android.environment import (
+from pyqt_reactive.android.runtime import (
     ApkStorageLayout,
     BundledProfileBootstrap,
     NoBundledProfile,
     OpenedExpiredBundledProfile,
     OpenedHeldProfile,
-    bootstrap_bundled_profile,
-)
-from pyqt_reactive.android.lifecycle import (
-    SessionRecord,
     SuspendedMemory,
+    bootstrap_bundled_profile,
     prepare_android_qt_post_app,
     prepare_android_qt_pre_app,
     settled_states,
@@ -1143,7 +1140,7 @@ def run_remote_formgen_apk(
     app = QApplication(sys.argv[:1])
     prepare_android_qt_post_app()
 
-    session = SessionRecord(layout.lifecycle_log_path)
+    session = layout.open_session_record()
     memory = SuspendedMemory()
 
     def on_app_state_changed(announced: Qt.ApplicationState) -> None:

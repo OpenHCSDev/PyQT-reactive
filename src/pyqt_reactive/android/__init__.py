@@ -1,6 +1,6 @@
 """Hoisted Android Qt6 APK environment, lifecycle, memory purge, and IME safe-area runtime."""
 
-from pyqt_reactive.android.environment import (
+from pyqt_reactive.android.runtime import (
     ANDROID_APK_APP_DIR_ENV,
     ANDROID_IME_INSET_FILE_ENV,
     LEGACY_TOAD_IME_INSET_FILE_ENV,
@@ -10,14 +10,12 @@ from pyqt_reactive.android.environment import (
     NoBundledProfile,
     OpenedExpiredBundledProfile,
     OpenedHeldProfile,
-    bootstrap_bundled_profile,
-    enter_apk_environment,
-    enter_apk_environment_at,
-)
-from pyqt_reactive.android.lifecycle import (
     SessionRecord,
     SuspendedMemory,
+    bootstrap_bundled_profile,
     configure_surface_format,
+    enter_apk_environment,
+    enter_apk_environment_at,
     fonts_in_points,
     prepare_android_qt_post_app,
     prepare_android_qt_pre_app,
