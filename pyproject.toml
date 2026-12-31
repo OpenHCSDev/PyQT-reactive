@@ -25,21 +25,21 @@ keywords = ["pyside6", "forms", "reactive", "gui", "widgets", "dataclass"]
 
 dependencies = [
     "annotated-types>=0.7.0",
-    "formbridge>=0.4.0",
+    "formbridge>=0.4.3",
     "magicgui>=0.7.0",
-    "metaclass-registry>=0.5.6",
+    "metaclass-registry>=0.5.8",
     "PySide6-Essentials>=6.12.0",
-    "objectstate>=5.0.7",
+    "objectstate>=5.0.8",
     "psutil>=5.9",
     "Pygments>=2.15",
-    "python-introspect>=0.5.3",
+    "python-introspect>=0.5.4",
     "ui-theme>=0.2.1",
-    "zmqruntime>=0.8.1",
+    "zmqruntime>=0.8.2",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "arraybridge>=0.5.4",
+    "arraybridge>=0.5.5",
     "pytest>=7.0",
     "pytest-qt>=4.0",
     "pytest-cov>=4.0",
