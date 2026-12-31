@@ -8,6 +8,7 @@ from typing import Generic, TypeVar
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from pyqt_reactive.theming import ColorScheme
+from pyqt_reactive.widgets.layout_metrics import delete_layout_widgets
 from pyqt_reactive.widgets.no_scroll_spinbox import ChoiceBox
 
 T = TypeVar("T")
@@ -73,7 +74,7 @@ class ObjectFormDocumentRenderer:
         entries_by_name = {entry.name: entry for entry in entries}
 
         def render_selected(entry_name: str) -> None:
-            _clear_layout(form_layout)
+            delete_layout_widgets(form_layout)
             self._add_object_form(form_layout, entries_by_name[entry_name])
 
         selector.currentTextChanged.connect(render_selected)
@@ -108,10 +109,3 @@ class ObjectFormDocumentRenderer:
         )
         layout.addWidget(object_form)
 
-
-def _clear_layout(layout: QVBoxLayout) -> None:
-    while layout.count():
-        item = layout.takeAt(0)
-        widget = item.widget()
-        if widget is not None:
-            widget.deleteLater()

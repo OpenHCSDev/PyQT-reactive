@@ -14,6 +14,7 @@ from typing import ClassVar
 
 from PySide6.QtCore import QEvent, QRect, Qt, Signal
 from PySide6.QtGui import QFont, QFontMetrics
+from pyqt_reactive.widgets.layout_metrics import delete_layout_widgets
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -492,10 +493,7 @@ class GridSelectorWidget(QWidget):
 
     def _clear_grid(self) -> None:
         self.cell_buttons.clear()
-        while self.cell_grid_layout.count():
-            item = self.cell_grid_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+        delete_layout_widgets(self.cell_grid_layout)
 
     def _header_button(self, text: str, size: int) -> QPushButton:
         cs = self.color_scheme

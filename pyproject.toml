@@ -29,11 +29,11 @@ dependencies = [
     "magicgui>=0.7.0",
     "metaclass-registry>=0.5.8",
     "PySide6-Essentials>=6.12.0",
-    "objectstate>=5.0.8",
+    "objectstate>=5.0.9",
     "psutil>=5.9",
     "Pygments>=2.15",
-    "python-introspect>=0.5.4",
-    "ui-theme>=0.2.1",
+    "python-introspect>=0.6.0",
+    "ui-theme>=0.3.0",
     "zmqruntime>=0.8.2",
 ]
 

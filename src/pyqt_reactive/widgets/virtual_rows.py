@@ -32,6 +32,7 @@ from PySide6.QtCore import (
     QRect,
     QRunnable,
     QSize,
+    QSizeF,
     Qt,
     QThreadPool,
     QTimer,
@@ -227,6 +228,10 @@ class DetachedRows:
         """No view lays rows out, so every row asked for is measured."""
         return False
 
+    def measure_pending_rows(self, delegate: RowDocumentDelegate) -> None:
+        """No live view is attached, so clear queued slice measurements."""
+        delegate._unmeasured.clear()
+
 
 class RowSize:
     """One model row's measured size at a layout's font and width, and the preparation key it
@@ -239,6 +244,18 @@ class RowSize:
         # Its own copy: the font it was handed belongs to a style option Qt frees.
         self.key, self.size, self.font, self.estimated = key, size, QFont(font), estimated
 
+    def usable_row(self, measured: bool = False) -> RowSize | None:
+        """Return this entry when populated and acceptable under the ``measured`` filter."""
+        if self.size is None or (measured and self.estimated):
+            return None
+        return self
+
+    def usable_size(self, measured: bool = False) -> QSize | None:
+        """Return the kept ``QSize`` when populated and acceptable under ``measured``."""
+        if self.size is None or (measured and self.estimated):
+            return None
+        return self.size
+
 
 class RowMetrics:
     """A row key's laid-out size and horizontal extent at one width."""
@@ -249,8 +266,76 @@ class RowMetrics:
         self.size = size
         self.extent = extent
 
+    def extent_or(self, width: int) -> int:
+        """Return the recorded row extent or the fallback viewport width."""
+        return width if self.extent is None else self.extent
 
-class RowDocumentDelegate(QStyledItemDelegate):
+    def record_initial_size(
+        self, width: int, owner: RowDocumentStore, doc_size: QSize | QSizeF
+    ) -> None:
+        """Record the first measured QSize for this row metrics entry if not yet cached."""
+        if self.size is None:
+            self.size = QSize(width, math.ceil(doc_size.height()) + owner.ROW_PADDING)
+
+    def for_entry_measured_count(self) -> int:
+        """Handle entry presence for RowDocumentDelegate.measured_count."""
+        if self.size is not None:
+            return 1
+        return 0
+
+
+class RowDocumentStore:
+    """Shared prepared-row, document, and width-keyed measurement cache for virtual row delegates."""
+
+    MAX_PREPARED_ROWS = 10_000
+    MAX_DOCUMENTS = 500
+    ROW_PADDING: int = 0
+    _metrics: OrderedDict[Hashable, dict[int, RowMetrics]]
+    _stopped: bool = False
+
+    @abstractmethod
+    def row_preparer(self) -> RowPreparer:
+        """Create the row preparer backing ``preparer``."""
+
+    @abstractmethod
+    def _key_metrics(self, key: Hashable) -> dict[int, RowMetrics]:
+        """Return the per-width metrics dictionary cached under ``key``."""
+
+    @abstractmethod
+    def _row_prepared(self, key: Hashable, prepared: RowFormatting) -> None:
+        """Apply one prepared row formatting result on the GUI thread."""
+
+    @cached_property
+    def preparer(self) -> RowPreparer:
+        """Where this delegate's rows are prepared, made when the first row asks."""
+        return self.row_preparer()
+
+    def text_width(self, width: int) -> float:
+        return width
+
+    def _record_measured_size(self, key: Hashable, width: int, size: QSize) -> None:
+        widths = self._key_metrics(key)
+        if width in widths:
+            widths[width].size = size
+        else:
+            widths[width] = RowMetrics(size=size)
+
+    def measured_size_for(self, key: Hashable, width: int) -> QSize | None:
+        if key not in self._metrics:
+            return None
+        widths = self._metrics[key]
+        if width not in widths:
+            return None
+        return widths[width].size
+
+    def _rows_prepared(self, batch: list[tuple[Hashable, RowFormatting]]) -> None:
+        if self._stopped:
+            return
+        for key, prepared in batch:
+            self._row_prepared(key, prepared)
+
+
+class RowDocumentDelegate(RowDocumentStore, QStyledItemDelegate):
     """Paints each row as a QTextDocument at the view's width.
 
     A member says what a row is keyed by, what its plain text is, how its formatting is
@@ -258,8 +343,6 @@ class RowDocumentDelegate(QStyledItemDelegate):
     whose formatting is still being prepared paint their plain text.
     """
 
-    MAX_PREPARED_ROWS = 10_000
-    MAX_DOCUMENTS = 500
     ROW_PADDING = 4
     MEASURE_SLICE_SECONDS = 0.008
     """How long one slice of measuring the rows away from the reader may take."""
@@ -318,20 +401,11 @@ class RowDocumentDelegate(QStyledItemDelegate):
     def preparation(self, index: QModelIndex, font: QFont, width: int) -> Callable[[], RowFormatting]:
         """The work that prepares this row's formatting on the pool."""
 
-    def text_width(self, width: int) -> float:
-        """Rows wrap at the width they are drawn at."""
-        return width
-
     def paint_background(self, painter, option: QStyleOptionViewItem, row: int) -> None:
         """Rows draw no background of their own."""
 
     def stop_preparation(self) -> None:
         """Close whatever the preparations run through; the preparer itself is joined after."""
-
-    @cached_property
-    def preparer(self) -> RowPreparer:
-        """Where this delegate's rows are prepared, made when the first row asks."""
-        return self.row_preparer()
 
     def row_preparer(self) -> RowPreparer:
         """A worker thread of this process, unless a member prepares its rows elsewhere."""
@@ -359,10 +433,9 @@ class RowDocumentDelegate(QStyledItemDelegate):
         """The row's document laid out in its final form, or None while its formatting is
         being prepared: a pending row is never laid out."""
         key = (self.preparation_key(index, font, width), width)
-        document = self._documents.get(key)
-        if document is not None:
+        if key in self._documents:
             self._documents.move_to_end(key)
-            return document
+            return self._documents[key]
         formatting = self.formatting(index, font, width)
         if not formatting.final:
             return None
@@ -370,11 +443,10 @@ class RowDocumentDelegate(QStyledItemDelegate):
 
     def _key_metrics(self, key: Hashable) -> dict[int, RowMetrics]:
         """The per-width metrics kept under `key`, LRU-bounded to `MAX_PREPARED_ROWS`."""
-        widths = self._metrics.get(key)
-        if widths is not None:
+        if key in self._metrics:
             self._metrics.move_to_end(key)
-            return widths
-        widths = {}
+            return self._metrics[key]
+        widths: dict[int, RowMetrics] = {}
         self._metrics[key] = widths
         if len(self._metrics) > self.MAX_PREPARED_ROWS:
             evicted, evicted_widths = self._metrics.popitem(last=False)
@@ -382,31 +454,15 @@ class RowDocumentDelegate(QStyledItemDelegate):
                 self._documents.pop((evicted, width), None)
         return widths
 
-    def _record_measured_size(self, key: Hashable, width: int, size: QSize) -> None:
-        widths = self._key_metrics(key)
-        entry = widths.get(width)
-        if entry is None:
-            widths[width] = RowMetrics(size=size)
-        else:
-            entry.size = size
-
     def _drop_key_metrics(self, key: Hashable) -> None:
         widths = self._metrics.pop(key, None)
         if widths is not None:
             for width in widths:
                 self._documents.pop((key, width), None)
 
-    def measured_size_for(self, key: Hashable, width: int) -> QSize | None:
-        """The kept size for `key` at `width`, or None if not measured yet."""
-        widths = self._metrics.get(key)
-        if widths is None:
-            return None
-        entry = widths.get(width)
-        return None if entry is None else entry.size
-
     def measured_count(self) -> int:
         """How many `(key, width)` measurements are currently kept."""
-        return sum(1 for widths in self._metrics.values() for entry in widths.values() if entry.size is not None)
+        return sum(entry.for_entry_measured_count() for widths in self._metrics.values() for entry in widths.values())
 
     def laid_out(
         self, key: Hashable, font: QFont, width: int, formatting: RowFormatting
@@ -417,17 +473,16 @@ class RowDocumentDelegate(QStyledItemDelegate):
         measured before drawing it (a pager sizing a page it is about to publish) was laid
         out twice."""
         cache_key = (key, width)
-        document = self._documents.get(cache_key)
-        if document is not None:
+        if cache_key in self._documents:
             self._documents.move_to_end(cache_key)
-            return document
+            return self._documents[cache_key]
         document = self.new_document(font, width)
         formatting.fill(document)
         self._documents[cache_key] = document
         widths = self._key_metrics(key)
-        entry = widths.get(width)
-        if entry is None:
-            entry = widths[width] = RowMetrics()
+        if width not in widths:
+            widths[width] = RowMetrics()
+        entry = widths[width]
         extent = max(math.ceil(document.idealWidth()), math.ceil(document.size().width()))
         if extent > width:
             entry.extent = extent
@@ -440,11 +495,10 @@ class RowDocumentDelegate(QStyledItemDelegate):
         wraps, more where it holds content that does not (a `pre` block). Recorded when the
         row is laid out and kept with its height, so asking it lays nothing out; a row not
         laid out yet answers `width`."""
-        widths = self._metrics.get(key)
-        if widths is None:
+        if key not in self._metrics:
             return width
-        entry = widths.get(width)
-        return width if entry is None or entry.extent is None else entry.extent
+        widths = self._metrics[key]
+        return width if width not in widths else widths[width].extent_or(width)
 
     def row_document(self, index: QModelIndex, font: QFont, width: int) -> QTextDocument:
         """The row's document; a pending row's is its plain text, laid out for this one ask
@@ -482,14 +536,6 @@ class RowDocumentDelegate(QStyledItemDelegate):
         size = QSize(width, int(document.size().height()) + self.ROW_PADDING)
         self._record_measured_size(key, width, size)
         return size.height()
-
-    def _rows_prepared(self, batch: list[tuple[Hashable, RowFormatting]]) -> None:
-        """A batch of rows' formatting arrived; each lands as `_row_prepared`, and the view
-        lays out once for the batch, in the next frame."""
-        if self._stopped:
-            return
-        for key, prepared in batch:
-            self._row_prepared(key, prepared)
 
     def _row_prepared(self, key: Hashable, prepared: RowFormatting) -> None:
         """One row's formatting arrived (from the pool, or adopted by a member): it is what
@@ -617,9 +663,9 @@ class RowDocumentDelegate(QStyledItemDelegate):
         and its full collections stopped the GUI thread for 158 to 321 ms (2026-11-22)."""
         if kept is None:
             return
-        under = self._row_size_keys.get(kept.key)
-        if under is None:
+        if kept.key not in self._row_size_keys:
             return
+        under = self._row_size_keys[kept.key]
         try:
             under.remove(kept)
         except ValueError:
@@ -633,9 +679,7 @@ class RowDocumentDelegate(QStyledItemDelegate):
         if self._layout_for is None or row >= len(self._row_sizes):
             return None
         kept = self._row_sizes[row]
-        if kept is None or kept.size is None or (measured and kept.estimated):
-            return None
-        return kept
+        return None if kept is None else kept.usable_row(measured)
 
     def kept_size(self, row: int, *, measured: bool = False) -> QSize | None:
         kept = self.kept_row(row, measured=measured)
@@ -761,28 +805,10 @@ class RowDocumentDelegate(QStyledItemDelegate):
     def _measure_slice(self) -> None:
         """Lay out the estimated rows nearest the reader, for one slice, then the view once
         with the reader held where they are; the rest wait for the next slice."""
-        view = self.view
-        if self._stopped or not isinstance(view, VirtualRowView) or view.model() is None:
+        if self._stopped:
             self._unmeasured.clear()
             return
-        reader = view.reader_row()
-        waiting = sorted((index for index in self._unmeasured if index.isValid()),
-                         key=lambda index: abs(index.row() - reader))
-        self._unmeasured.clear()
-        font, width = view.font(), view.viewport_width() or 800
-        started, measured = time.monotonic(), False
-        while waiting and time.monotonic() - started < self.MEASURE_SLICE_SECONDS:
-            persistent = waiting.pop(0)
-            index = view.model().index(persistent.row(), 0)
-            if not self.is_measured(index, font, width):
-                self.measured_size(index, font, width)
-                measured = True
-        for persistent in waiting:
-            self._unmeasured[persistent] = None
-        if measured:
-            view.rows_changed()
-        if self._unmeasured:
-            self._measure_timer.start()
+        self.view.measure_pending_rows(self)
 
 
 class VirtualRowView(QListView):
@@ -909,6 +935,33 @@ class VirtualRowView(QListView):
     def estimating(self) -> bool:
         """Whether a layout of the view is running, past its measured rows."""
         return self._estimating
+
+    def measure_pending_rows(self, delegate: RowDocumentDelegate) -> None:
+        """Measure one slice of queued estimated rows nearest the reader."""
+        model = self.model()
+        if model is None:
+            delegate._unmeasured.clear()
+            return
+        reader = self.reader_row()
+        waiting = sorted(
+            (index for index in delegate._unmeasured if index.isValid()),
+            key=lambda index: abs(index.row() - reader),
+        )
+        delegate._unmeasured.clear()
+        font, width = self.font(), self.viewport_width() or 800
+        started, measured = time.monotonic(), False
+        while waiting and time.monotonic() - started < delegate.MEASURE_SLICE_SECONDS:
+            persistent = waiting.pop(0)
+            index = model.index(persistent.row(), 0)
+            if not delegate.is_measured(index, font, width):
+                delegate.measured_size(index, font, width)
+                measured = True
+        for persistent in waiting:
+            delegate._unmeasured[persistent] = None
+        if measured:
+            self.rows_changed()
+        if delegate._unmeasured:
+            delegate._measure_timer.start()
 
     def reader_row(self) -> int:
         """The row the reader reads: the newest at the end, else the one at the viewport's

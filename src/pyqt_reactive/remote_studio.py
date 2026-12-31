@@ -57,6 +57,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from pyqt_reactive.widgets.layout_metrics import UiGap
+from pyqt_reactive.widgets.scrolled_page import QtScrolledPage
 from python_introspect.nominal import DeclaredRecord, FieldCodec, JsonValue
 from zmqruntime.remote_access import (
     ConnectionDroppedError,
@@ -81,6 +83,8 @@ from zmqruntime.remote_access import (
 )
 from zmqruntime.transfer import TransferPayload
 
+from pyqt_reactive.android.finger_scrolling import FingerScrollGesture, FingerScrolling
+from pyqt_reactive.android.glyph_fonts import install_glyph_fonts
 from pyqt_reactive.android.runtime import (
     ApkStorageLayout,
     BundledProfileBootstrap,
@@ -831,16 +835,15 @@ class QtRemoteFormGenWindow(QtHostPickerHost, QMainWindow, Generic[_ConfigT]):
 
         splitter = QSplitter(Qt.Orientation.Horizontal, central)
 
-        form_scroll = QScrollArea(splitter)
-        form_scroll.setWidgetResizable(True)
+        form_scroll = QtScrolledPage(splitter)
         self.declared_form = DeclaredForm(self._object_state, color_scheme, form_scroll)
-        form_scroll.setWidget(self.declared_form)
+        form_scroll.column.addWidget(self.declared_form)
         splitter.addWidget(form_scroll)
 
         right_pane = QWidget(splitter)
         right_layout = QVBoxLayout(right_pane)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(6)
+        right_layout.setSpacing(int(UiGap.loose))
 
         self.frame_view = QtArrayFrameView(right_pane)
         right_layout.addWidget(self.frame_view, 1)
@@ -1139,6 +1142,8 @@ def run_remote_formgen_apk(
     prepare_android_qt_pre_app()
     app = QApplication(sys.argv[:1])
     prepare_android_qt_post_app()
+    install_glyph_fonts(app)
+    FingerScrolling.install(app, FingerScrollGesture.of_platform())
 
     session = layout.open_session_record()
     memory = SuspendedMemory()
