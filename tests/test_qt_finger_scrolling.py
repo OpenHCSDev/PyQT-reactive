@@ -55,11 +55,12 @@ def test_a_scroll_area_is_held_at_its_polish_via_proxy_style() -> None:
 def test_touch_attaches_proxy_style_to_real_application() -> None:
     application = QApplication.instance() or QApplication([])
     prior_stylesheet = application.styleSheet()
+    application.setStyleSheet("")
+    prior_style_name = application.style().name()
     desktop_grant = FingerScrolling(MouseAndWheel(), application)
     touch_grant = FingerScrolling(TouchAsMouse(), application)
     themed_list = QListWidget()
     try:
-        application.setStyleSheet("")
         before_style = application.style()
         MouseAndWheel().attach(application, desktop_grant)
         assert application.style() is before_style
@@ -75,8 +76,12 @@ def test_touch_attaches_proxy_style_to_real_application() -> None:
     finally:
         QScroller.ungrabGesture(themed_list.viewport())
         themed_list.deleteLater()
-        application.setStyleSheet(prior_stylesheet)
-        application.setStyle(QStyleFactory.create("Fusion"))
+        application.setStyleSheet("")
+        restored_style = QStyleFactory.create(prior_style_name)
+        if restored_style is not None:
+            application.setStyle(restored_style)
+        if prior_stylesheet:
+            application.setStyleSheet(prior_stylesheet)
         QScrollerProperties.unsetDefaultScrollerProperties()
         desktop_grant.setParent(None)
 
