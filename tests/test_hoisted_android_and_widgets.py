@@ -12,7 +12,7 @@ from PySide6.QtGui import QFont, QFontDatabase  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
 import pyqt_reactive.android as android_package  # noqa: E402
-from pyqt_reactive.android.glyph_fonts import GLYPH_FONT_FILES, install_glyph_fonts  # noqa: E402
+from pyqt_reactive.android.glyph_fonts import GLYPH_FONT_FILES, NAMED_FAMILIES, install_glyph_fonts  # noqa: E402
 from pyqt_reactive.widgets.layout_metrics import (  # noqa: E402
     UiGap,
     delete_layout_widgets,
@@ -24,23 +24,21 @@ from pyqt_reactive.widgets.shared.reflowing_vertical_scroll_area import (  # noq
 )
 
 
-@pytest.fixture
-def qapp() -> QApplication:
-    return QApplication.instance() or QApplication([])
-
-
 def test_install_glyph_fonts_registers_bundled_noto_families_idempotently(
     qapp: QApplication,
 ) -> None:
     kept = QFont(qapp.font())
+    installed: tuple[str, ...] = ()
     try:
-        first = install_glyph_fonts(qapp)
+        installed = install_glyph_fonts(qapp)
         second = install_glyph_fonts(qapp)
-        assert first == second
-        assert len(first) >= 4
+        assert installed == second
+        assert len(installed) >= 4
         known = set(QFontDatabase.families())
-        assert set(first).issubset(known)
+        assert set(installed).issubset(known)
     finally:
+        for family in (*NAMED_FAMILIES, kept.family(), *installed):
+            QFont.removeSubstitutions(family)
         qapp.setFont(kept)
 
 

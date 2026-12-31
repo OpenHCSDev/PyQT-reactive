@@ -10,14 +10,18 @@ from PySide6.QtGui import QFont  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from pyqt_reactive.android import fonts_in_points  # noqa: E402
+from pyqt_reactive.android.runtime import _THEME_FONT_CLASSES  # noqa: E402
 
 
 @pytest.fixture
 def application():
     app = QApplication.instance() or QApplication([])
-    kept = QApplication.font()
+    kept = QFont(QApplication.font())
+    kept_by_class = {name: QFont(QApplication.font(name)) for name in _THEME_FONT_CLASSES}
     yield app
     QApplication.setFont(kept)
+    for name, cls_font in kept_by_class.items():
+        QApplication.setFont(cls_font, name)
 
 
 def test_the_theme_fonts_keep_their_number_in_points_and_a_class_keeps_its_own(application):

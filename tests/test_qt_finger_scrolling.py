@@ -3,6 +3,9 @@ with zero application-wide event filter overhead."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -52,30 +55,14 @@ def test_a_scroll_area_is_held_at_its_polish_via_proxy_style() -> None:
         granted.deleteLater()
 
 
-def test_touch_attaches_proxy_style_to_real_application() -> None:
-    application = QApplication.instance() or QApplication([])
+@contextmanager
+def _restored_application_style(application: QApplication) -> Iterator[None]:
     prior_stylesheet = application.styleSheet()
     application.setStyleSheet("")
     prior_style_name = application.style().name()
-    desktop_grant = FingerScrolling(MouseAndWheel(), application)
-    touch_grant = FingerScrolling(TouchAsMouse(), application)
-    themed_list = QListWidget()
     try:
-        before_style = application.style()
-        MouseAndWheel().attach(application, desktop_grant)
-        assert application.style() is before_style
-
-        TouchAsMouse().attach(application, touch_grant)
-        assert application.style() is touch_grant
-        assert touch_grant.baseStyle() is before_style
-
-        application.setStyleSheet("QListWidget { background: #111111; }")
-        themed_list.show()
-        application.processEvents()
-        assert QScroller.grabbedGesture(themed_list.viewport()).value > Qt.GestureType.CustomGesture.value
+        yield
     finally:
-        QScroller.ungrabGesture(themed_list.viewport())
-        themed_list.deleteLater()
         application.setStyleSheet("")
         restored_style = QStyleFactory.create(prior_style_name)
         if restored_style is not None:
@@ -83,7 +70,31 @@ def test_touch_attaches_proxy_style_to_real_application() -> None:
         if prior_stylesheet:
             application.setStyleSheet(prior_stylesheet)
         QScrollerProperties.unsetDefaultScrollerProperties()
-        desktop_grant.setParent(None)
+
+
+def test_touch_attaches_proxy_style_to_real_application() -> None:
+    application = QApplication.instance() or QApplication([])
+    with _restored_application_style(application):
+        desktop_grant = FingerScrolling(MouseAndWheel(), application)
+        touch_grant = FingerScrolling(TouchAsMouse(), application)
+        themed_list = QListWidget()
+        try:
+            before_style = application.style()
+            MouseAndWheel().attach(application, desktop_grant)
+            assert application.style() is before_style
+
+            TouchAsMouse().attach(application, touch_grant)
+            assert application.style() is touch_grant
+            assert touch_grant.baseStyle() is before_style
+
+            application.setStyleSheet("QListWidget { background: #111111; }")
+            themed_list.show()
+            application.processEvents()
+            assert QScroller.grabbedGesture(themed_list.viewport()).value > Qt.GestureType.CustomGesture.value
+        finally:
+            QScroller.ungrabGesture(themed_list.viewport())
+            themed_list.deleteLater()
+            desktop_grant.setParent(None)
 
 
 def test_touch_grab_is_idempotent_across_repolish() -> None:
@@ -151,10 +162,7 @@ def test_a_page_follows_a_finger_after_androids_touch_slop() -> None:
         return moved
 
     QScrollerProperties.unsetDefaultScrollerProperties()
-    try:
+    with _restored_application_style(application):
         assert dragged(3) == 0
         TouchAsMouse().attach(application, granted)
         assert dragged(3) > 0
-    finally:
-        application.setStyle(QStyleFactory.create("Fusion"))
-        QScrollerProperties.unsetDefaultScrollerProperties()
