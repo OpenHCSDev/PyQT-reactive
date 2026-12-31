@@ -7,7 +7,7 @@ from unittest.mock import Mock
 import pytest
 
 import pyqt_reactive.widgets.system_monitor as system_monitor_module
-from formbridge.services.system_metrics_sampler import SystemMetricsSamplerConfig
+from formbridge.services.system_monitor_config import SystemMetricsSamplerConfig
 from formbridge.services.system_monitor_config import (
     PerformanceGraphColor,
     PerformanceMonitorColors,

@@ -1,5 +1,12 @@
 """Hoisted Android Qt6 APK environment, lifecycle, memory purge, and IME safe-area runtime."""
 
+from pyqt_reactive.android.finger_scrolling import (
+    FingerScrollGesture,
+    FingerScrolling,
+    MouseAndWheel,
+    TouchAsMouse,
+)
+from pyqt_reactive.android.glyph_fonts import MONOSPACE_FAMILY, install_glyph_fonts
 from pyqt_reactive.android.runtime import (
     ANDROID_APK_APP_DIR_ENV,
     ANDROID_IME_INSET_FILE_ENV,
@@ -37,6 +44,12 @@ from pyqt_reactive.android.safe_area import (
 )
 
 __all__ = [
+    "FingerScrollGesture",
+    "FingerScrolling",
+    "MONOSPACE_FAMILY",
+    "MouseAndWheel",
+    "TouchAsMouse",
+    "install_glyph_fonts",
     "ANDROID_APK_APP_DIR_ENV",
     "ANDROID_IME_INSET_FILE_ENV",
     "KEYBOARD_MARGIN_THRESHOLD",

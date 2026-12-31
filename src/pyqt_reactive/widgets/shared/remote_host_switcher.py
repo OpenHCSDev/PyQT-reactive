@@ -29,6 +29,7 @@ from formbridge.remote_host import (
 from metaclass_registry.mro_dispatch import MroDispatch, handles
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication, QKeyEvent
+from pyqt_reactive.widgets.layout_metrics import drain_layout_items
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
@@ -62,13 +63,15 @@ class QtHostAddress(HostAddressEntry, QLineEdit):
         host: HostPickerHost,
         *,
         color_scheme: ColorScheme | None = None,
+        apply_stylesheet: bool = True,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._host = host
-        scheme = WidgetTheme.from_optional(color_scheme).scheme
         self.setPlaceholderText(self.address_placeholder)
-        self.setStyleSheet(scheme.styles.generate_text_input_style())
+        if apply_stylesheet:
+            scheme = WidgetTheme.from_optional(color_scheme).scheme
+            self.setStyleSheet(scheme.styles.generate_text_input_style())
         self.returnPressed.connect(self._on_return_pressed)
 
     def _on_return_pressed(self) -> None:
@@ -352,8 +355,7 @@ class QtHostSwitcher(HostListing, QFrame):
             self._remediation_actions_row.removeWidget(button)
             button.hide()
             button.setParent(None)
-        while self._remediation_actions_row.count() > 0:
-            self._remediation_actions_row.takeAt(0)
+        drain_layout_items(self._remediation_actions_row)
         self._remediation_buttons = ()
         self.remediation_summary_label.clear()
         self.remediation_frame.hide()

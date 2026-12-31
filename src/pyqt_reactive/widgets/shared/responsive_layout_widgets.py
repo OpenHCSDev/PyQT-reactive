@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from enum import Enum
 
 from PySide6.QtCore import QSize, Qt, QTimer
+from pyqt_reactive.widgets.layout_metrics import drain_layout_items
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -206,8 +207,7 @@ class ResponsiveTwoRowWidget(QWidget):
 
     @staticmethod
     def _clear_layout(layout: QHBoxLayout) -> None:
-        while layout.count():
-            layout.takeAt(0)
+        drain_layout_items(layout)
 
     def _add_right_widgets(self, layout: QHBoxLayout) -> None:
         has_expanding_widget = any(stretch > 0 for _, stretch in self._right_widgets)
@@ -371,8 +371,7 @@ class StagedWrapLayout(QWidget):
         self._resize_timer.start(50)
 
     def _clear_row(self, layout):
-        while layout.count():
-            layout.takeAt(0)
+        drain_layout_items(layout)
 
     def _row_width(self, names, widths):
         if not names:

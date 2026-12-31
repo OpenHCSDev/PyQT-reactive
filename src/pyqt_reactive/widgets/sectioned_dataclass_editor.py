@@ -32,6 +32,7 @@ from objectstate import (
     StructuralValuePath,
 )
 from PySide6.QtCore import QSignalBlocker, Signal
+from pyqt_reactive.widgets.layout_metrics import delete_layout_widgets
 from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
@@ -880,11 +881,7 @@ class SectionedDataclassEditor(
     def refresh(self) -> None:
         """Rebuild every section from the current value."""
 
-        while self.sections_layout.count():
-            widget = self.sections_layout.takeAt(0).widget()
-            if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+        delete_layout_widgets(self.sections_layout)
         self._rendered = {}
         self.chrome = self.chrome.emptied()
         for section in self.sections():
