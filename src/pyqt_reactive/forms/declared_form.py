@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 from formbridge.forms.declared_fields import DeclaredField, DeclaredViews, FormPage
 from formbridge.forms.form_following import (
@@ -67,8 +67,8 @@ class UnpaddedFormColumn(FormColumn):
 class DeclaredPart(FollowedFieldView, DeclaredViews):
     """One part of a declared form; the kind of field it shows chooses the member."""
 
-    def set_group_visible(self, visible: bool) -> None:
-        self.setVisible(visible)  # type: ignore[attr-defined]
+    def qt_editors(self) -> Iterator[tuple[str, QtValueEditor]]:
+        return iter(())
 
     @classmethod
     def of(
@@ -126,16 +126,30 @@ class DeclaredRow(
         """Whether the editor is holding a refusal of what was typed."""
         return bool(self.feedback.text())
 
+    def qt_editors(self) -> Iterator[tuple[str, QtValueEditor]]:
+        yield (self.field.path.value, self.editor)
+
     def filter(self, term: str) -> bool:
         shown = super().filter(term)
         self.setVisible(shown)
         return shown
 
 
+class DeclaredGroupBox(FollowedGroupView, DeclaredPart, QGroupBox, metaclass=PyQtWidgetMeta):
+    """Qt ``QGroupBox`` backing composite ``FollowedGroupView`` form sections."""
+
+    parts: list[DeclaredPart]
+
+    def set_group_visible(self, visible: bool) -> None:
+        self.setVisible(visible)
+
+    def qt_editors(self) -> Iterator[tuple[str, QtValueEditor]]:
+        for part in self.parts:
+            yield from part.qt_editors()
+
+
 class DeclaredGroup(
-    FollowedGroupView,
-    DeclaredPart,
-    QGroupBox,
+    DeclaredGroupBox,
     metaclass=PyQtWidgetMeta,
     shows=(DirectDataclassInfo,),
 ):
@@ -153,8 +167,7 @@ class DeclaredGroup(
 
 class DeclaredMemberGroup(
     FollowedMemberGroupView,
-    DeclaredPart,
-    QGroupBox,
+    DeclaredGroupBox,
     metaclass=PyQtWidgetMeta,
     shows=(MemberFamilyInfo,),
 ):
@@ -213,8 +226,7 @@ class DeclaredMemberGroup(
 
 class DeclaredMemberSequenceGroup(
     FollowedMemberSequenceView,
-    DeclaredPart,
-    QGroupBox,
+    DeclaredGroupBox,
     metaclass=PyQtWidgetMeta,
     shows=(MemberFamilySequenceInfo,),
 ):
@@ -249,6 +261,9 @@ class DeclaredMemberSequenceGroup(
         self._item_states: list[ObjectState] = []
         self._item_callbacks: list[Callable[[set[str]], None]] = []
         self.rebuild_sequence_items()
+
+    def qt_editors(self) -> Iterator[tuple[str, QtValueEditor]]:
+        return iter(())
 
     def _on_add_clicked(self) -> None:
         idx = self.add_selector.currentIndex()
@@ -327,10 +342,15 @@ class DeclaredForm(FollowingForm, QWidget):
         self.page = page
         self.parts = DeclaredPart.of(state, "", scheme, page=page)
         layout = UnpaddedFormColumn(self)
+        self._qt_editors: dict[str, QtValueEditor] = {}
         for part in self.parts:
             layout.addWidget(part)
         self.build_index()
         self.follow_state()
 
+    def build_index(self) -> None:
+        super().build_index()
+        self._qt_editors = dict(pair for part in self.parts for pair in part.qt_editors())
+
     def editor(self, path: DottedFieldPath) -> QtValueEditor:
-        return self.values[path.value].editor  # type: ignore[return-value]
+        return self._qt_editors[path.value]
