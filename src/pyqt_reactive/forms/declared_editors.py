@@ -9,20 +9,12 @@ from __future__ import annotations
 from abc import abstractmethod
 from collections.abc import Iterable
 from enum import Enum
+from pathlib import PurePath
 from typing import Optional
-
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QComboBox,
-    QLineEdit,
-    QTextEdit,
-    QVBoxLayout,
-    QWidget,
-)
 
 from formbridge.forms.declared_fields import Multiline
 from formbridge.forms.value_editing import (
+    BooleanEditing,
     ChoicesEditing,
     ControlConstruction,
     EnumEditing,
@@ -32,8 +24,19 @@ from formbridge.forms.value_editing import (
     SelectEditing,
     ValueEditing,
 )
-from pyqt_reactive.protocols.widget_adapters import PyQtWidgetMeta
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QLineEdit,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
 from python_introspect import AnnotationChoices
+from shiboken6 import isValid
+
+from pyqt_reactive.protocols.widget_adapters import PyQtWidgetMeta
 
 
 class QtValueEditor(ValueEditing):
@@ -45,6 +48,9 @@ class QtValueEditor(ValueEditing):
     DeclaredViews takes each member's ``shows`` keyword before Shiboken's
     ``__init_subclass__`` would swallow it.
     """
+
+    def is_live(self) -> bool:
+        return isValid(self)
 
     feedback_changed = Signal(str)
 
@@ -61,8 +67,14 @@ class QtValueEditor(ValueEditing):
         """Repaint the control from the field's current value."""
 
 
-class QtBoolEditor(ControlConstruction, QtValueEditor, QCheckBox, metaclass=PyQtWidgetMeta, shows=(bool,)):
-
+class QtBoolEditor(
+    BooleanEditing,
+    ControlConstruction,
+    QtValueEditor,
+    QCheckBox,
+    metaclass=PyQtWidgetMeta,
+    shows=(bool,),
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -73,14 +85,20 @@ class QtBoolEditor(ControlConstruction, QtValueEditor, QCheckBox, metaclass=PyQt
     def _on_toggled(self, checked: bool) -> None:
         self.send(checked)
 
-    def paint(self) -> None:
+    def paint_checked(self, checked: bool) -> None:
         self.blockSignals(True)
-        self.setChecked(bool(self.field.value))
+        self.setChecked(checked)
         self.blockSignals(False)
 
 
-class QtLineEditor(LineEditing, ControlConstruction, QtValueEditor, QLineEdit, metaclass=PyQtWidgetMeta):
-
+class QtLineEditor(
+    LineEditing,
+    ControlConstruction,
+    QtValueEditor,
+    QLineEdit,
+    metaclass=PyQtWidgetMeta,
+    shows=(PurePath, tuple, list),
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -90,20 +108,6 @@ class QtLineEditor(LineEditing, ControlConstruction, QtValueEditor, QLineEdit, m
 
     def read_text(self) -> str:
         return self.text()
-
-    def finish(self) -> None:
-        """Commit the typed text: on Enter, on leaving the control, or when the form
-        finishes before it reads its values."""
-        text = self.read_text()
-        if text == self.value_text(self.field.value):
-            return
-        try:
-            value = self.read(text)
-        except (TypeError, ValueError) as error:
-            self.refuse(error)
-            self.paint()
-        else:
-            self.send(value)
 
     def paint(self) -> None:
         self.blockSignals(True)
@@ -125,8 +129,14 @@ class QtStrEditor(QtLineEditor, shows=(str,)):
     pass
 
 
-class QtMultilineEditor(MultilineEditing, ControlConstruction, QtValueEditor, QTextEdit, metaclass=PyQtWidgetMeta, shows=(Multiline,)):
-
+class QtMultilineEditor(
+    MultilineEditing,
+    ControlConstruction,
+    QtValueEditor,
+    QTextEdit,
+    metaclass=PyQtWidgetMeta,
+    shows=(Multiline,),
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -146,8 +156,9 @@ class QtMultilineEditor(MultilineEditing, ControlConstruction, QtValueEditor, QT
             self.blockSignals(False)
 
 
-class QtSelectEditor(SelectEditing, ControlConstruction, QtValueEditor, QComboBox, metaclass=PyQtWidgetMeta):
-
+class QtSelectEditor(
+    SelectEditing, ControlConstruction, QtValueEditor, QComboBox, metaclass=PyQtWidgetMeta
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -179,7 +190,6 @@ class QtSelectEditor(SelectEditing, ControlConstruction, QtValueEditor, QComboBo
 
 
 class QtChoicesEditor(ChoicesEditing, QtSelectEditor, shows=(AnnotationChoices,)):
-
     def paint(self) -> None:
         self.blockSignals(True)
         self.clear()
@@ -193,8 +203,14 @@ class QtEnumEditor(EnumEditing, QtSelectEditor, shows=(Enum,)):
     pass
 
 
-class QtOptionalEditor(OptionalEditing, ControlConstruction, QtValueEditor, QWidget, metaclass=PyQtWidgetMeta, shows=(Optional,)):
-
+class QtOptionalEditor(
+    OptionalEditing,
+    ControlConstruction,
+    QtValueEditor,
+    QWidget,
+    metaclass=PyQtWidgetMeta,
+    shows=(Optional,),
+):
     def control_arguments(self) -> dict[str, object]:
         return {}
 
@@ -223,10 +239,3 @@ class QtOptionalEditor(OptionalEditing, ControlConstruction, QtValueEditor, QWid
 
     def _on_held_changed(self, checked: bool) -> None:
         self.change_held(checked)
-
-    def paint(self) -> None:
-        held = self.field.value is not None
-        self.paint_held(held)
-        self._member_editor.setVisible(held)
-        if held:
-            self._member_editor.paint()
