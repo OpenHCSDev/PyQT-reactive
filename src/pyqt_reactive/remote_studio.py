@@ -39,9 +39,12 @@ from formbridge.remote_studio import (
     StudioFramesObservationView,
     StudioRunObservationView,
     StudioRunStatusResult,
+    UnpairedStudioPlaceholder,
+    synthesize_schema_config,
 )
 from metaclass_registry.mro_dispatch import MroDispatch, handles
-from objectstate import ObjectState
+from objectstate import ObjectState, set_base_config_type
+from objectstate.config import get_base_config_type
 from PySide6.QtCore import QObject, QRectF, Qt, Signal
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QImage, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
@@ -770,7 +773,7 @@ class QtRemoteFormGenWindow(QtHostPickerHost, QMainWindow, Generic[_ConfigT]):
 
     def __init__(
         self,
-        config_type: type[_ConfigT],
+        config_type: type[_ConfigT] | None,
         access: ServiceAccess,
         *,
         profile_store: HeldUiProfiles,
@@ -784,7 +787,8 @@ class QtRemoteFormGenWindow(QtHostPickerHost, QMainWindow, Generic[_ConfigT]):
         startup_notice: str = "",
     ) -> None:
         super().__init__()
-        self._config_type = config_type
+        self._schema_driven = config_type is None
+        self._schema_field_paths: dict[str, str] = {}
         self._profile_store = profile_store
         self._color_scheme = color_scheme
         self._peer_discoveries = peer_discoveries
@@ -795,10 +799,24 @@ class QtRemoteFormGenWindow(QtHostPickerHost, QMainWindow, Generic[_ConfigT]):
 
         self.setWindowTitle(window_title)
         self._client = FormGenRemoteClient(access)
-        self._object_state, initial_snapshot = self._client.bind_typed_object_state(
-            config_type,
-            scope_id=f"qt_remote_studio_{config_type.__name__}",
-        )
+        if config_type is None:
+            initial_snapshot = self._client.get_form(include_source=True)
+            dyn_cls, dyn_inst, self._schema_field_paths = synthesize_schema_config(initial_snapshot)
+            self._config_type: type[DeclaredRecord] = dyn_cls
+            try:
+                get_base_config_type()
+            except RuntimeError:
+                set_base_config_type(DeclaredRecord)
+            self._object_state = ObjectState(
+                dyn_inst,
+                scope_id=f"qt_remote_schema_{initial_snapshot.revision}",
+            )
+        else:
+            self._config_type = config_type
+            self._object_state, initial_snapshot = self._client.bind_typed_object_state(
+                config_type,
+                scope_id=f"qt_remote_studio_{config_type.__name__}",
+            )
         self._last_form_revision = initial_snapshot.revision
 
         central = QWidget(self)
@@ -835,10 +853,10 @@ class QtRemoteFormGenWindow(QtHostPickerHost, QMainWindow, Generic[_ConfigT]):
 
         splitter = QSplitter(Qt.Orientation.Horizontal, central)
 
-        form_scroll = QtScrolledPage(splitter)
-        self.declared_form = DeclaredForm(self._object_state, color_scheme, form_scroll)
-        form_scroll.column.addWidget(self.declared_form)
-        splitter.addWidget(form_scroll)
+        self._form_scroll = QtScrolledPage(splitter)
+        self.declared_form = DeclaredForm(self._object_state, color_scheme, self._form_scroll)
+        self._form_scroll.column.addWidget(self.declared_form)
+        splitter.addWidget(self._form_scroll)
 
         right_pane = QWidget(splitter)
         right_layout = QVBoxLayout(right_pane)
@@ -882,8 +900,8 @@ class QtRemoteFormGenWindow(QtHostPickerHost, QMainWindow, Generic[_ConfigT]):
     @classmethod
     def from_apk_bootstrap(
         cls,
-        config_type: type[_ConfigT],
-        default_config_factory: Callable[[], _ConfigT],
+        config_type: type[_ConfigT] | None,
+        default_config_factory: Callable[[], DeclaredRecord],
         *,
         app_title: str,
         service_namespace: str,
@@ -1054,22 +1072,57 @@ class QtRemoteFormGenWindow(QtHostPickerHost, QMainWindow, Generic[_ConfigT]):
     def _on_local_state_changed(self, changed_paths: set[str]) -> None:
         if self._applying_remote_snapshot or not changed_paths:
             return
+        if self._schema_driven and not self._schema_field_paths:
+            return
         updates: dict[str, JsonValue] = {}
         current_values = self._object_state.get_current_values()
         for path in sorted(changed_paths):
             if path not in current_values:
                 continue
+            remote_path = self._schema_field_paths.get(path, path) if self._schema_driven else path
             raw_val = current_values[path]
             declared_type = _resolve_state_field_type(self._object_state, path, raw_val)
-            updates[path] = FieldCodec.encode(raw_val, declared_type)
+            updates[remote_path] = FieldCodec.encode(raw_val, declared_type)
         if not updates:
             return
         snap = self._client.mutate_fields(updates)
         self._last_form_revision = max(self._last_form_revision, snap.revision)
         self.source_editor.setPlainText(snap.source_code)
 
+    def _rebind_schema_projected_state(self, snapshot: StudioFormStateResult) -> None:
+        dyn_cls, dyn_inst, new_paths = synthesize_schema_config(snapshot)
+        if set(new_paths.items()) == set(self._schema_field_paths.items()) and type(
+            self._object_state.saved_object
+        ) is not UnpairedStudioPlaceholder:
+            self._applying_remote_snapshot = True
+            try:
+                for attr_name in new_paths:
+                    self._object_state.update_parameter(attr_name, getattr(dyn_inst, attr_name))
+            finally:
+                self._applying_remote_snapshot = False
+            return
+
+        self._object_state.off_state_changed(self._on_local_state_changed)
+        self.declared_form.leave_state()
+        self._form_scroll.column.removeWidget(self.declared_form)
+        self.declared_form.deleteLater()
+
+        self._config_type = dyn_cls
+        self._schema_field_paths = new_paths
+        self._object_state = ObjectState(
+            dyn_inst,
+            scope_id=f"qt_remote_schema_{snapshot.revision}_{id(self)}",
+        )
+        self.declared_form = DeclaredForm(self._object_state, self._color_scheme, self._form_scroll)
+        self._form_scroll.column.addWidget(self.declared_form)
+        self._object_state.on_state_changed(self._on_local_state_changed)
+
     def _apply_snapshot_to_local_state(self, snapshot: StudioFormStateResult) -> None:
         self._last_form_revision = max(self._last_form_revision, snapshot.revision)
+        if self._schema_driven:
+            self._rebind_schema_projected_state(snapshot)
+            self.source_editor.setPlainText(snapshot.source_code)
+            return
         decoded = self._client.decode_typed_config(self._config_type, snapshot)
         self._applying_remote_snapshot = True
         try:
@@ -1129,8 +1182,8 @@ class QtRemoteFormGenWindow(QtHostPickerHost, QMainWindow, Generic[_ConfigT]):
 
 
 def run_remote_formgen_apk(
-    config_type: type[_ConfigT],
-    default_config_factory: Callable[[], _ConfigT],
+    config_type: type[_ConfigT] | None,
+    default_config_factory: Callable[[], DeclaredRecord],
     *,
     app_title: str,
     service_namespace: str,
@@ -1176,7 +1229,24 @@ def run_remote_formgen_apk(
         session.ended("closed")
 
 
+def run_remote_studio_apk(
+    *,
+    app_title: str,
+    service_namespace: str,
+    peer_discoveries: tuple[PeerServiceDiscovery, ...] = (),
+) -> None:
+    """Zero-domain-import Android Qt6 thin-client Studio delegating to ``run_remote_formgen_apk`` at ``b = 1``."""
+    run_remote_formgen_apk(
+        None,
+        UnpairedStudioPlaceholder,
+        app_title=app_title,
+        service_namespace=service_namespace,
+        peer_discoveries=peer_discoveries,
+    )
+
+
 __all__ = [
+    "run_remote_studio_apk",
     "FRAMES_VIEW_KEY",
     "FORM_VIEW_KEY",
     "RUN_VIEW_KEY",
