@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, ClassVar
 
-from formbridge.bridge.identities import UiStableWidgetIdentityDeclaration
+from formbridge.bridge.identities import UiStableWidgetIdentity
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
@@ -20,7 +20,7 @@ class UiBridgeHostWindow:
     and ``title``; ``embedded_widgets`` holds the docked panes.
     """
 
-    UI_BRIDGE_WIDGET_IDENTITY: ClassVar[type[UiStableWidgetIdentityDeclaration]]
+    UI_BRIDGE_WIDGET_IDENTITY: ClassVar[type[UiStableWidgetIdentity]]
     embedded_widgets: DockPanes
     window_specs: Mapping[str, object]
 
