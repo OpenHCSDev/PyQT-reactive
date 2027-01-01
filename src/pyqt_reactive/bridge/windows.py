@@ -54,7 +54,7 @@ from formbridge.bridge.dto import (
 )
 from formbridge.bridge.identities import (
     ManagedWindowWidgetIdentity,
-    UiStableWindowIdentityDeclaration,
+    UiStableWindowIdentity,
 )
 from formbridge.bridge.object_state import ObjectStateFieldSemanticProjection
 from formbridge.bridge.service import (
@@ -133,7 +133,7 @@ ITEM_SELECT_ACTION_ROLE = "item_select"
 def _agent_object_state_scope_id(scope_id: str | None) -> str | None:
     if scope_id is None:
         return None
-    return UiStableWindowIdentityDeclaration.window_id_for_manager_scope(scope_id)
+    return UiStableWindowIdentity.window_id_for_manager_scope(scope_id)
 
 
 MANAGED_WINDOW_ACTION_PROVIDER_IDENTITY = UiActionProviderIdentity.from_widget_declaration(
@@ -1819,13 +1819,13 @@ class UiWindowProjectionService(
         dynamic_summaries = tuple(
             _dynamic_scope_summary(
                 UiWindowIdentity(
-                    window_id=UiStableWindowIdentityDeclaration.window_id_for_manager_scope(scope_id)
+                    window_id=UiStableWindowIdentity.window_id_for_manager_scope(scope_id)
                 ),
                 scope_id,
             )
             for scope_id in WindowManager.get_open_scopes()
             if UiWindowIdentity(
-                window_id=UiStableWindowIdentityDeclaration.window_id_for_manager_scope(scope_id)
+                window_id=UiStableWindowIdentity.window_id_for_manager_scope(scope_id)
             )
             not in static_identities
         )
@@ -2418,7 +2418,7 @@ class UiWindowProjectionService(
     def _open_window_manager_scope(
         identity: UiWindowIdentity,
     ) -> tuple[str, QWidget] | None:
-        for scope_id in UiStableWindowIdentityDeclaration.manager_scopes_for_window_id(
+        for scope_id in UiStableWindowIdentity.manager_scopes_for_window_id(
             identity.window_id
         ):
             widget = WindowManager.get_window(scope_id)

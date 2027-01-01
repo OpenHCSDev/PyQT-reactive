@@ -6,10 +6,10 @@ from enum import Enum
 
 import pytest
 
-from formbridge.services.tab_identity import TabLabelDeclarationMixin
+from formbridge.services.tab_identity import TabLabelMixin
 
 
-class _ExampleTab(TabLabelDeclarationMixin, str, Enum):
+class _ExampleTab(TabLabelMixin, str, Enum):
     def __new__(cls, value: str, label: str):
         member = str.__new__(cls, value)
         member._value_ = value
